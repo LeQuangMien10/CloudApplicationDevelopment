@@ -17,6 +17,7 @@ import {
   OUTBOX_WORKER_CONFIG,
   type OutboxWorkerConfig,
 } from '../src/worker/outbox-worker.config.js';
+import { OutboxPoller } from '../src/worker/outbox-poller.js';
 import { OutboxWorkerModule } from '../src/worker/outbox-worker.module.js';
 import { OutboxProcessor } from '../src/worker/outbox.processor.js';
 import { openOwnerDataSource } from './support/owner-data-source.js';
@@ -286,4 +287,40 @@ describe('Worker xử lý outbox (F5, e2e)', () => {
       }),
     ).resolves.toBe(EVENTS);
   }, 30_000);
+
+  it('8. vòng poll tự xử lý sự kiện mới, stop chờ sự kiện đang chạy xong', async () => {
+    const poller = moduleRef.get(OutboxPoller);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    register(TYPE.OK, async () => {
+      await gate;
+    });
+
+    poller.start();
+    try {
+      const id = await insertEvent(TYPE.OK);
+      // Đợi worker lấy được sự kiện (handler đang chờ gate)
+      await vi.waitFor(async () => {
+        const [{ locked }] = (await owner.query(
+          `SELECT NOT EXISTS (
+             SELECT 1 FROM outbox_events WHERE id = $1 FOR UPDATE SKIP LOCKED
+           ) AS locked`,
+          [id],
+        )) as { locked: boolean }[];
+        expect(locked).toBe(true);
+      });
+
+      const stopping = poller.stop();
+      await sleep(50);
+      release();
+      await stopping;
+
+      await expect(findEvent(id)).resolves.toMatchObject({
+        status: OutboxEventStatus.DONE,
+      });
+    } finally {
+      release();
+      await poller.stop();
+    }
+  });
 });

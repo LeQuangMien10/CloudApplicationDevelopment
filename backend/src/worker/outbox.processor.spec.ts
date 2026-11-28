@@ -76,6 +76,17 @@ describe('OutboxProcessor', () => {
     expect(backoffMs).toBe(10_000);
   });
 
+  it('processBatch dừng sau sự kiện đang xử lý khi signal bị hủy', async () => {
+    const abort = new AbortController();
+    registry.register(OutboxEventType.TRANSFER_COMPLETED, async () => {
+      abort.abort();
+    });
+    manager.query.mockResolvedValueOnce([event]).mockResolvedValueOnce([]);
+
+    await expect(processor.processBatch(abort.signal)).resolves.toBe(1);
+    expect(dataSource.transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('worker khác đã xử lý xong sự kiện trước khi kịp ghi lỗi thì trả skipped', async () => {
     registry.register(OutboxEventType.TRANSFER_COMPLETED, () =>
       Promise.reject(new Error('boom')),

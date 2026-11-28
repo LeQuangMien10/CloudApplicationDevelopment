@@ -57,10 +57,13 @@ export class OutboxProcessor {
     private readonly config: OutboxWorkerConfig,
   ) {}
 
-  /** Xử lý tối đa batchSize sự kiện, dừng sớm khi hết sự kiện đến hạn. Trả số sự kiện đã lấy. */
-  async processBatch(): Promise<number> {
+  /**
+   * Xử lý tối đa batchSize sự kiện, dừng sớm khi hết sự kiện đến hạn. Trả số sự kiện đã lấy.
+   * signal bị hủy (worker đang tắt) thì dừng sau sự kiện đang xử lý, không lấy thêm.
+   */
+  async processBatch(signal?: AbortSignal): Promise<number> {
     let processed = 0;
-    while (processed < this.config.batchSize) {
+    while (processed < this.config.batchSize && !signal?.aborted) {
       const result = await this.processNext();
       if (!result) break;
       processed++;
