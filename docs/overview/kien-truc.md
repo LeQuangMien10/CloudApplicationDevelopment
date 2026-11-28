@@ -53,7 +53,7 @@ flowchart LR
     W -- "gọi API chấm điểm" --> AI
 ```
 
-Phần đã chạy trên `main`: backend (Auth, Users, Accounts, Transactions và sổ cái, Audit, Health), PostgreSQL. Lưu giao dịch `failed` và audit log của chuyển tiền (F4), React SPA đang ở nhánh riêng, chưa merge. Phần còn lại theo lịch: Caddy tuần 6; worker, Fraud, Reconciliation tuần 8; backup tuần 9; dịch vụ Python tuần 11. Gửi email là dự kiến, chờ bổ sung vào phân công.
+Phần đã chạy trên `main`: backend (Auth, Users, Accounts, Transactions và sổ cái, Audit, Health), PostgreSQL. Lưu giao dịch `failed` và audit log của chuyển tiền (F4), React SPA đang ở nhánh riêng, chưa merge. Phần còn lại theo lịch: Caddy tuần 6; worker, Fraud, Reconciliation tuần 8; backup tuần 9; dịch vụ Python tuần 11. Gửi email là dự kiến, chờ bổ sung vào phân công. Worker (F5) đã có process và vòng xử lý outbox, chưa có handler nào (luật bất thường F6 làm tiếp), chưa có service trong docker compose.
 
 ### Các thành phần
 
@@ -63,7 +63,7 @@ Phần đã chạy trên `main`: backend (Auth, Users, Accounts, Transactions v�
 | Reverse Proxy | Caddy trên EC2 | Kết thúc HTTPS, chuyển request tới backend |
 | API Layer | NestJS Controllers, `RequestIdMiddleware`, `JwtAuthGuard`, `RolesGuard`, `ValidationPipe`, `HttpExceptionFilter` | Nhận request, gắn `requestId`, xác thực JWT, phân quyền RBAC, validate DTO, chuẩn hóa lỗi về dạng `{ code, message, requestId, details? }` |
 | Domain Services | NestJS Services của các module ở mục 2 | Thực thi nghiệp vụ: đăng ký, khóa và mở user, tài khoản, số dư. Chuyển tiền trong 1 DB transaction có Idempotency-Key, khóa bi quan theo thứ tự cố định, sổ cái kép. Ghi audit log trong transaction của thao tác. Operator xử lý cảnh báo, Auditor và Admin xem báo cáo đối soát |
-| Background Worker | Process Node.js riêng (`node dist/worker.js`), cùng codebase | Lấy sự kiện từ `outbox_events`, thử lại có backoff, quá số lần thì đánh dấu `failed`. Chấm luật bất thường, không chặn chuyển tiền. Đối soát mỗi ngày. Gửi email cảnh báo |
+| Background Worker | Process Node.js riêng (`node dist/worker.js`), cùng codebase, dùng `WorkerModule` và không mở HTTP | Lấy sự kiện từ `outbox_events`, mỗi sự kiện một transaction, thử lại có backoff, quá số lần thì đánh dấu `failed`. Chấm luật bất thường, không chặn chuyển tiền. Đối soát mỗi ngày. Gửi email cảnh báo |
 | Dịch vụ chấm điểm (tuần 11) | Python, Isolation Forest | Chấm điểm rủi ro cho worker, chỉ phục vụ gắn cờ |
 | Data Layer | PostgreSQL 16 qua TypeORM | Nguồn dữ liệu duy nhất, đồng thời làm hàng đợi. `ledger_entries`, `audit_logs` chỉ thêm dòng. Backend kết nối bằng user DB riêng `bank_app` |
 | External Service (dự kiến) | SMTP, Email Provider (Nodemailer) | Nhận lệnh gửi email từ worker khi có giao dịch bị gắn cờ, gửi tới Operator, Auditor và Admin |
@@ -76,7 +76,7 @@ Phần đã chạy trên `main`: backend (Auth, Users, Accounts, Transactions v�
 | `accounts` | Số dư, tạo tài khoản khi đăng ký, khóa và mở tài khoản ngân hàng | `accounts` | TV3, F3 do TV2 |
 | `transactions` | Chuyển tiền, Idempotency-Key, ghi sổ cái kép, lịch sử | `transactions`, `ledger_entries`, `idempotency_keys` | TV3 |
 | `audit` | Ghi và tra cứu audit log, module khác gọi `AuditService` | `audit_logs` | TV2 |
-| worker (tuần 8) | Process nền: lấy sự kiện từ outbox, chạy luật bất thường và đối soát, gửi email (chờ phân công) | `outbox_events` (`transactions` ghi, worker đọc) | TV3 |
+| `worker` (tuần 8) | Process nền: lấy sự kiện từ outbox và gọi handler đã đăng ký (`OutboxHandlerRegistry`). Luật bất thường, đối soát, gửi email (chờ phân công) gắn vào sau | `outbox_events` (`transactions` ghi, worker đọc và cập nhật trạng thái) | TV3 |
 | `fraud` (tuần 8) | Luật phát hiện bất thường chạy ở worker, API cho Operator xem và xử lý cảnh báo | `fraud_flags` | TV3 |
 | `reconciliation` (tuần 8) | Đối soát số dư với sổ cái | `reconciliation_reports` | TV1 |
 | `health` | Kiểm tra app và DB | | TV5 |
@@ -120,7 +120,9 @@ DB kiểm tra thêm lúc commit: giao dịch `completed` phải có đúng 1 dò
 | Client gửi lại do timeout | Idempotency-Key trả kết quả cũ |
 | Backend chết giữa transaction | PostgreSQL tự rollback phần chưa commit |
 | Backend chết sau commit, trước khi xử lý sự kiện | Sự kiện vẫn nằm trong `outbox_events`, worker xử lý khi chạy lại |
-| Worker chết | Sự kiện chờ trong outbox, chuyển tiền không bị ảnh hưởng |
+| Worker chết | Sự kiện chờ trong outbox, chuyển tiền không bị ảnh hưởng. Sự kiện đang xử lý dở bị rollback, vẫn `pending`, worker xử lý lại khi chạy lại |
+| Worker bị tắt (`docker stop`) | Ngừng lấy sự kiện mới, chờ sự kiện đang xử lý xong rồi thoát |
+| Handler của worker lỗi | Rollback phần handler đã ghi, thử lại sau 5 giây, 10 giây, 20 giây... Lỗi đến lần thứ 5 thì sự kiện `failed`, giữ `last_error` để kiểm tra |
 | Dịch vụ chấm điểm Python lỗi hoặc chậm | Worker chỉ dùng luật cố định, chuyển tiền không bị ảnh hưởng |
 | SMTP lỗi (dự kiến) | Cảnh báo vẫn nằm trong `fraud_flags`, worker thử lại có backoff, chuyển tiền không bị ảnh hưởng |
 | Hai lệnh chuyển cùng lúc | Khóa dòng theo thứ tự cố định, lệnh sau chờ lệnh trước |
