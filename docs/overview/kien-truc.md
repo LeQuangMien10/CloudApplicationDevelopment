@@ -72,7 +72,7 @@ Khung nét đứt là thành phần dự kiến.
 | ③ | Web client | Giao diện cho 4 vai trò. Gọi API cùng tên miền nên không cần CORS | Có. Màn hình Operator, Auditor: tuần 8 |
 | ④ | Ứng dụng API | Toàn bộ nghiệp vụ, chia module theo capability. Không giữ trạng thái giữa các request | Có |
 | ⑤ | Database giao dịch | Nguồn dữ liệu duy nhất, đảm bảo ACID. Kiêm hàng đợi sự kiện (bảng outbox), không dùng message broker riêng | Có |
-| ⑥ | Worker | Process riêng, cùng codebase với API. Lấy sự kiện từ outbox, chạy việc định kỳ | Dự kiến tuần 8. Đối soát và quét giao dịch treo đã có, tạm chạy bằng script cho tới khi có worker |
+| ⑥ | Worker | Process riêng, cùng codebase với API, không mở HTTP. Lấy sự kiện từ outbox, chạy việc định kỳ | Có: vòng xử lý outbox. Chưa có handler (luật bất thường, tuần 8). Đối soát, quét giao dịch treo đã có, tạm chạy bằng script cho tới khi gắn lịch vào worker |
 | ⑦ | Dịch vụ chấm điểm rủi ro | Chấm điểm giao dịch bằng mô hình học máy, chỉ để gắn cờ | Dự kiến tuần 11 |
 | ⑧ | Dịch vụ email | Gửi cảnh báo giao dịch bị gắn cờ tới Operator, Auditor, Admin | Dự kiến, chờ phân công |
 | ⑨ | Kho backup | Lưu bản sao database ở ngoài máy chủ | Dự kiến tuần 9 |
@@ -92,7 +92,7 @@ Vì sao không tách microservice: chuyển tiền phải trừ, cộng và ghi 
 | `audit` | Ghi và tra cứu audit log. Module khác gọi `AuditService` | `audit_logs` | TV2 | Có |
 | `outbox` | Ghi sự kiện trong transaction của nghiệp vụ | `outbox_events` | TV3 | Có |
 | `reconciliation` | Đối soát số dư với sổ cái, quét giao dịch treo | `reconciliation_reports` | TV1 | Có |
-| worker | Process nền: lấy sự kiện, chạy luật bất thường, gọi việc định kỳ | `outbox_events` | TV3 | Dự kiến tuần 8 |
+| `worker` | Process nền: lấy sự kiện từ outbox, gọi handler đã đăng ký qua `OutboxHandlerRegistry`, mỗi sự kiện một transaction, thử lại có backoff | `outbox_events` | TV3 | Có. Handler đầu tiên ở F6 |
 | `fraud` | Luật bất thường, API để Operator xử lý cảnh báo | `fraud_flags` | TV3 | Dự kiến tuần 8 |
 | `health` | Kiểm tra ứng dụng và kết nối database | | TV5 | Có |
 | `common`, `database` | Định dạng lỗi, `requestId`, migration, seed | | TV1 | Có |
@@ -111,7 +111,9 @@ Vì sao không tách microservice: chuyển tiền phải trừ, cộng và ghi 
 | Client gửi lại do timeout | Idempotency-Key trả lại kết quả cũ, không trừ tiền lần hai |
 | Ứng dụng chết giữa transaction | Database tự rollback phần chưa commit. Job quét giao dịch treo là lớp phòng thủ thêm |
 | Ứng dụng chết sau commit, trước khi xử lý sự kiện | Sự kiện vẫn nằm trong outbox, worker xử lý khi chạy lại |
-| Worker chết | Sự kiện chờ trong outbox, chuyển tiền không bị ảnh hưởng |
+| Worker chết | Sự kiện chờ trong outbox, chuyển tiền không bị ảnh hưởng. Sự kiện đang xử lý dở bị rollback, vẫn `pending`, worker xử lý lại khi chạy lại |
+| Worker bị tắt (`docker stop`) | Ngừng lấy sự kiện mới, chờ sự kiện đang xử lý xong rồi thoát |
+| Handler của worker lỗi | Rollback phần handler đã ghi, thử lại sau 5 giây, 10 giây, 20 giây... Lỗi đến lần thứ 5 thì sự kiện `failed`, giữ `last_error` để kiểm tra |
 | Dịch vụ chấm điểm lỗi hoặc chậm | Worker chỉ dùng luật cố định |
 | Dịch vụ email lỗi | Cảnh báo vẫn nằm trong database, worker thử lại có backoff |
 | Hai lệnh chuyển cùng lúc | Khóa dòng theo thứ tự cố định, lệnh sau chờ lệnh trước, không deadlock |
@@ -134,7 +136,7 @@ Vì sao không tách microservice: chuyển tiền phải trừ, cộng và ghi 
 | Đối soát, báo cáo đối soát | Auditor, Admin | | Tiền không sai | Có |
 | Phát hiện giao dịch đáng ngờ, Operator xử lý cảnh báo | Operator | UC7 | Truy vết | Dự kiến tuần 8 |
 | Chấm điểm rủi ro bằng học máy | Hệ thống | UC7 | | Dự kiến tuần 11 |
-| Rate limit, khóa đăng nhập sai nhiều lần | Hệ thống | | Phân quyền | Dự kiến tuần 9 |
+| Rate limit, khóa đăng nhập sai nhiều lần | Hệ thống | | Phân quyền | Có |
 | Nạp tiền mô phỏng | Operator | UC1 | | Chưa có người làm |
 
 **Tính năng phụ trợ:** quét giao dịch treo, health check, audit log tự động cho mọi thao tác thay đổi dữ liệu.
@@ -264,7 +266,7 @@ flowchart LR
 | Hệ thống | Kiểu tích hợp | Giao thức | Đồng bộ | Bảo mật | Giám sát | Khi lỗi | Tình trạng |
 |---|---|---|---|---|---|---|---|
 | Web client | API | REST, JSON, HTTPS | Đồng bộ | Token Bearer, HTTPS | Health check, log có `requestId` | Trả lỗi theo định dạng chung, client hiển thị | Có |
-| Worker với database | Hàng đợi trong database (outbox) | SQL. Poll sự kiện `pending` có `available_at <= now()`, lấy bằng `FOR UPDATE SKIP LOCKED` | Bất đồng bộ | Dùng user của ứng dụng (`bank_app`, role `banking_app`): không sửa, xóa được sổ cái, audit log, báo cáo đối soát; không có `DELETE` trên outbox | Số sự kiện `pending`, `failed`, và tuổi của sự kiện `pending` lâu nhất để biết worker chậm hay đã chết | Thử lại có backoff, quá số lần thì `failed`. Worker chết giữa chừng thì khóa được nhả, sự kiện vẫn `pending`. Xử lý lại không tạo cảnh báo trùng | Bảng outbox: Có. Worker: tuần 8 |
+| Worker với database | Hàng đợi trong database (outbox) | SQL. Poll sự kiện `pending` có `available_at <= now()`, lấy bằng `FOR UPDATE SKIP LOCKED` | Bất đồng bộ | Dùng user của ứng dụng (`bank_app`, role `banking_app`): không sửa, xóa được sổ cái, audit log, báo cáo đối soát; không có `DELETE` trên outbox | Số sự kiện `pending`, `failed`, và tuổi của sự kiện `pending` lâu nhất để biết worker chậm hay đã chết | Thử lại có backoff, quá số lần thì `failed`. Worker chết giữa chừng thì khóa được nhả, sự kiện vẫn `pending`. Xử lý lại không tạo cảnh báo trùng | Có. Chưa có handler, sự kiện `TRANSFER_COMPLETED` chờ tới F6 |
 | Dịch vụ chấm điểm | API nội bộ | HTTP, JSON trong mạng nội bộ | Worker gọi đồng bộ, có timeout | Không mở ra Internet | Tỷ lệ lỗi, latency | Chỉ dùng luật cố định, không chặn chuyển tiền | Dự kiến tuần 11 |
 | Nhà cung cấp email | Gửi thư | SMTP, TLS | Bất đồng bộ | Thông tin đăng nhập SMTP để ngoài repo | Số thư gửi lỗi | Cảnh báo vẫn trong database, thử lại sau | Dự kiến |
 | Nhà cấp chứng chỉ | Cấp, gia hạn chứng chỉ | ACME | Bất đồng bộ, tự động | | Log của reverse proxy | Chứng chỉ cũ còn hạn 90 ngày, đủ thời gian xử lý | Có |
@@ -293,12 +295,12 @@ Mọi API dùng JSON, xác thực bằng token Bearer, lỗi theo định dạng
 
 | # | Endpoint | Mục đích | Giao thức | Hệ thống gọi | Chiều | Gateway | Đồng bộ | Tần suất | Hạ tầng mạng | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `POST /api/auth/register`, `POST /api/auth/login` | Đăng ký, đăng nhập | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Công khai. Rate limit tuần 9 |
+| 1 | `POST /api/auth/register`, `POST /api/auth/login` | Đăng ký, đăng nhập | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Công khai. Đăng nhập: rate limit theo IP, khóa sau 5 lần sai trong 15 phút |
 | 2 | `GET /api/auth/me` | Thông tin user đang đăng nhập | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Mỗi lần mở app | Internet, cổng 443 | |
 | 3 | `GET /api/accounts/me`, `GET /api/accounts/lookup/:accountNumber` | Số dư, tra cứu tên người nhận | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Tra cứu chỉ trả tên, không trả số dư |
 | 4 | `POST /api/transactions/transfer` | Chuyển tiền | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Khoảng 10.000 lệnh mỗi ngày | Internet, cổng 443 | Bắt buộc header `Idempotency-Key` |
 | 5 | `GET /api/transactions`, `GET /api/transactions/:id` | Lịch sử, trạng thái giao dịch | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Giao dịch của người khác trả `404` |
-| 6 | `PATCH /api/operator/accounts/:id/status` | Khóa, mở tài khoản | HTTPS, JSON | Web client (Operator) | Vào | Reverse proxy | Đồng bộ | Hiếm | Internet, cổng 443 | Ghi audit log |
+| 6 | `GET /api/operator/accounts?accountNumber=`, `PATCH /api/operator/accounts/:id/status` | Tra cứu, khóa, mở tài khoản | HTTPS, JSON | Web client (Operator, Auditor) | Vào | Reverse proxy | Đồng bộ | Hiếm | Internet, cổng 443 | Tra cứu: Auditor không nhận số dư. Khóa, mở: chỉ Operator, Admin, ghi audit log |
 | 7 | `GET`, `PATCH /api/operator/fraud-flags` | Xem, xử lý cảnh báo | HTTPS, JSON | Web client (Operator) | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Dự kiến tuần 8 |
 | 8 | `GET /api/audit-logs` | Tra cứu audit log | HTTPS, JSON | Web client (Auditor) | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Chỉ đọc |
 | 9 | `POST /api/reconciliation/run`, `GET /api/reconciliation/reports`, `GET /api/reconciliation/reports/:id` | Chạy, xem đối soát | HTTPS, JSON | Web client (Admin, Auditor) | Vào | Reverse proxy | Đồng bộ | Hằng ngày | Internet, cổng 443 | Auditor chỉ xem, admin chạy tay |
@@ -367,7 +369,7 @@ flowchart TB
 | ③ | Web client | React, Vite, phục vụ bằng nginx | nginx chuyển `/api` sang backend nên không cần CORS | Có |
 | ④ | Ứng dụng API | NestJS 12, TypeScript, TypeORM | Hỗ trợ module, guard, validate, Swagger | Có |
 | ⑤ | Database | PostgreSQL 16 | Transaction, khóa dòng, ràng buộc, trigger ([ADR 002](../adr/002-postgresql.md)). Hàng đợi bằng bảng outbox ([ADR 007](../adr/007-outbox-postgresql.md)) | Có |
-| ⑥ | Worker | Process Node.js, cùng image với backend | Dùng lại code nghiệp vụ ([ADR 003](../adr/003-dong-bo-va-bat-dong-bo.md)) | Dự kiến tuần 8 |
+| ⑥ | Worker | Process Node.js `node dist/worker.js`, cùng image với backend | Dùng lại code nghiệp vụ ([ADR 003](../adr/003-dong-bo-va-bat-dong-bo.md)) | Có code. Chưa có service trong docker compose |
 | ⑦ | Chấm điểm rủi ro | Python, Isolation Forest | Hệ sinh thái học máy. Lý do không dùng LLM: ADR 008, tuần 11 | Dự kiến tuần 11 |
 | ⑧ | Email | Nodemailer, SMTP | | Dự kiến |
 | ⑨ | Backup | S3 | Lưu ngoài máy chủ, rẻ | Dự kiến tuần 9 |
@@ -395,7 +397,7 @@ Kiến trúc baseline thường có load balancer, CDN, WAF, nhiều zone. Nhóm
 |---|---|---|
 | Load balancer, nhiều máy ứng dụng | 60 request/giây một máy đáp ứng được. Chỗ nghẽn dự kiến nằm ở database | Load test cho thấy CPU ứng dụng là giới hạn, hoặc cần lên 99,9% |
 | Database managed nhiều zone | Đắt hơn ngân sách. Backup và khôi phục đủ cho mục tiêu 1 giờ dữ liệu, 30 phút khôi phục | Cần sẵn sàng cao hơn 99,5% |
-| CDN, WAF | Giao diện nhỏ, người dùng trong nước. Rate limit ở ứng dụng (tuần 9) chặn lạm dụng cơ bản | Có người dùng thật, bị tấn công |
+| CDN, WAF | Giao diện nhỏ, người dùng trong nước. Rate limit ở ứng dụng chặn lạm dụng cơ bản | Có người dùng thật, bị tấn công |
 | Message broker riêng | Outbox trong database đủ cho lượng sự kiện này, lại không mất sự kiện khi crash ([ADR 007](../adr/007-outbox-postgresql.md)) | Lượng sự kiện quá lớn so với database |
 | Cache | Số dư phải nhất quán mạnh, không cache được. Lịch sử đọc trực tiếp vẫn nhanh | Load test cho thấy đọc lịch sử là chỗ chậm |
 | Kubernetes | Một máy, vài container. Kubernetes thêm phức tạp vận hành mà không giải quyết vấn đề nào của nhóm | |
@@ -411,17 +413,17 @@ Hướng nâng cấp khi cần: database chuyển sang RDS nhiều zone, fronten
 | Phân quyền | RBAC theo 4 vai trò, kiểm tra ở guard. Kiểm tra chủ sở hữu ở tầng nghiệp vụ. Dữ liệu của người khác trả `404`, không để lộ là có tồn tại |
 | Tích hợp bên thứ ba | Deploy: SSH key riêng, cổng 22 chỉ mở tạm cho máy chạy CI, user cloud chỉ có quyền sửa đúng một security group. Thông tin đăng nhập SMTP để ngoài repo |
 | Log và audit trail | Audit log cho mọi thao tác thay đổi dữ liệu, ghi trong cùng transaction với thao tác. Không ghi mật khẩu, token. Audit log và sổ cái không sửa, xóa được, kể cả bằng user của ứng dụng |
-| Tiêu chuẩn tuân thủ | Hệ thống mô phỏng, không áp dụng tiêu chuẩn chính thức. Nhóm theo các nguyên tắc: OWASP Top 10, quyền tối thiểu, phòng thủ nhiều lớp. Threat model: tuần 9 |
+| Tiêu chuẩn tuân thủ | Hệ thống mô phỏng, không áp dụng tiêu chuẩn chính thức. Nhóm theo các nguyên tắc: OWASP Top 10, quyền tối thiểu, phòng thủ nhiều lớp. 5 rủi ro chính và biện pháp: [threat-model.md](../threat-model.md) |
 
 | Lớp | Biện pháp |
 |---|---|
-| Mạng | Chỉ mở 80, 443. Cổng SSH chỉ mở cho IP quản trị. Database và backend không mở ra Internet |
+| Mạng | Chỉ mở 80, 443. Cổng SSH chỉ mở cho IP quản trị. Database và backend không mở ra Internet. Backend tin đúng 2 lớp proxy (Caddy, nginx) để lấy IP client thật (`TRUST_PROXY_HOPS`) |
 | Xác thực | Token ngắn hạn, kiểm tra trạng thái user mỗi request |
 | Phân quyền | Guard theo vai trò, kiểm tra chủ sở hữu, trả `404` |
 | Dữ liệu | Hai user database: owner chỉ dùng cho migration; ứng dụng dùng user có quyền tối thiểu. Trigger chặn sửa, xóa sổ cái và audit log |
 | Secret | Không nằm trong repo. Trên server để trong `.env`. Có chuyển sang dịch vụ quản lý secret hay không: chốt tuần 9 |
 | Truy vết | `requestId` trong mọi response, lỗi và audit log |
-| Lạm dụng | Rate limit đăng nhập và chuyển tiền, tạm khóa khi đăng nhập sai nhiều lần (tuần 9) |
+| Lạm dụng | Rate limit đăng nhập 5 lần mỗi phút theo IP, chuyển tiền 30 lần mỗi phút theo user. Tạm khóa đăng nhập 15 phút khi sai 5 lần |
 
 ## 9. Sao lưu và khôi phục
 
