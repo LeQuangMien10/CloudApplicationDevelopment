@@ -121,3 +121,5 @@ Auditor chỉ đọc, không có API ghi nào.
 | So sánh 2 cấu hình bằng precision, recall. ADR lý do không dùng LLM | Miền |
 
 Dịch vụ chấm điểm lỗi hoặc chậm thì worker chỉ dùng luật cố định, chuyển khoản không bị ảnh hưởng.
+
+Spec chi tiết: dữ liệu giả lập, đặc trưng, model, API của dịch vụ chấm điểm, cách đánh giá, dàn ý ADR 008 ở [ai.md](ai.md).
