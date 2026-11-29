@@ -6,8 +6,6 @@ Phụ trách: TV2 Châu Anh (F10 Phase 2), Hiếu bổ sung bằng chứng hạ 
 
 **Cách làm** theo Bài 3: Asset → Threat → Attack surface → Risk → Control. Bảng tổng hợp ở mục 0 chọn ra 5 rủi ro quan trọng nhất. Mỗi rủi ro sau đó trình bày theo khung: **Mô tả, Tác nhân, Biện pháp đã làm, Bằng chứng, Khoảng trống còn lại**. Bằng chứng là đường dẫn file và tên test đang chạy trong CI; ảnh chụp demo nằm ở mục "Kịch bản demo" cuối tài liệu.
 
-Bằng chứng của rủi ro 1 (F9) và của API tra cứu tài khoản cho staff (Issue #11) có trên `main` sau khi #17, #18 merge. Merge hai PR đó trước khi dùng tài liệu này làm bằng chứng chính thức.
-
 ---
 
 ## 0. Bảng tổng hợp 5 rủi ro chính
