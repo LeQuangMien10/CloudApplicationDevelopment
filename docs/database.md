@@ -1,6 +1,6 @@
 # Database (Phase 1)
 
-PostgreSQL 16. Schema tạo bởi các migration trong `backend/src/database/migrations/`: `InitSchema` tạo bảng, `EnforceTransferLedgerIntegrity` và `RestrictLedgerMutation` thêm trigger và phân quyền bảo vệ sổ cái, `AddOperatorAuditorRoles` thêm vai trò operator, auditor (F1 Phase 2), `CreateAuditLogs` tạo bảng audit log (F2), `CreateOutboxEvents` tạo hàng đợi sự kiện cho worker (F5).
+PostgreSQL 16. Schema tạo bởi các migration trong `backend/src/database/migrations/`: `InitSchema` tạo bảng, `EnforceTransferLedgerIntegrity` và `RestrictLedgerMutation` thêm trigger và phân quyền bảo vệ sổ cái, `AddOperatorAuditorRoles` thêm vai trò operator, auditor (F1 Phase 2), `CreateAuditLogs` tạo bảng audit log (F2), `CreateOutboxEvents` tạo hàng đợi sự kiện cho worker (F5), `CreateReconciliationReports` tạo bảng báo cáo đối soát (F7), `CreateLoginAttempts` tạo bảng đếm lần đăng nhập sai (F9).
 
 ```mermaid
 erDiagram
@@ -11,6 +11,7 @@ erDiagram
   accounts ||--o{ ledger_entries : ""
   users ||--o{ idempotency_keys : ""
   transactions |o--o| idempotency_keys : ""
+  users ||..o{ login_attempts : "theo email đã chuẩn hóa"
 ```
 
 ## Các bảng
@@ -25,6 +26,7 @@ erDiagram
 | `audit_logs` | id, actor_id, actor_role, action, target_type, target_id, request_id, ip, metadata (jsonb), created_at | Nhật ký kiểm toán (F2). **Chỉ thêm dòng**, xem chi tiết bên dưới |
 | `outbox_events` | id, event_type, payload (jsonb), status, attempts, available_at, last_error, created_at, processed_at | Hàng đợi sự kiện cho worker (F5). status: pending, done, failed. Xem chi tiết bên dưới |
 | `reconciliation_reports` | id, trigger, triggered_by, status, accounts_checked, mismatched_accounts, total_balance, transactions_checked, invalid_transactions, details (jsonb), duration_ms, run_at | Kết quả đối soát (F7). App chỉ có `SELECT`, `INSERT`, xem chi tiết bên dưới |
+| `login_attempts` | id, email_norm, ip, success, created_at | Bằng chứng các lần thử đăng nhập để khóa đăng nhập sai nhiều lần (F9). **Chỉ thêm dòng** bằng quyền: `banking_app` chỉ có `SELECT, INSERT`, không cần trigger. Index `(email_norm, created_at DESC)`. Không có FK tới users để vẫn ghi được cả email không tồn tại |
 
 ## Quy tắc quan trọng
 
@@ -46,6 +48,11 @@ erDiagram
   - Trigger chặn `UPDATE`, `DELETE`, `TRUNCATE` trên `ledger_entries`.
   - Trigger kiểm tra lúc commit: giao dịch transfer `completed` phải có đúng 1 dòng debit, 1 dòng credit, đúng số tiền và đúng tài khoản. Sai thì cả transaction bị hủy.
 - **Khóa tài khoản ngân hàng (TV2, F3):** operator khóa (`frozen`) khi nghi ngờ gian lận — user vẫn đăng nhập, xem số dư được, nhưng không chuyển đi và không nhận tiền (transfer chặn sẵn mọi trạng thái khác `active`). Chỉ nhận `frozen`/`active` qua API, tài khoản quỹ `000000000000` không đổi được, tài khoản đã `closed` là trạng thái cuối (`ACCOUNT_CLOSED`), `reason` bắt buộc khi khóa, và mọi thao tác ghi audit log trong cùng DB transaction. Trạng thái đọc với khóa dòng `pessimistic_write` nên hai operator đổi cùng lúc không sinh log trùng.
+- **Khóa đăng nhập sai nhiều lần (TV2, F9):**
+  - Mỗi lần thử đăng nhập ghi 1 dòng `login_attempts` (`success` đúng/sai). Sai mật khẩu đủ **5 lần liên tiếp sau lần thành công gần nhất, trong cửa sổ 15 phút** → đăng nhập bị chặn (`423 LOGIN_TEMPORARILY_LOCKED`) cho đến khi lần sai cũ nhất rời khỏi cửa sổ.
+  - Đếm bằng truy vấn có điều kiện `created_at > max(created_at) WHERE success = true` — đăng nhập thành công giữa chừng đưa bộ đếm về 0 mà không cần xóa dòng cũ, nên không cần job dọn.
+  - Người biết đúng mật khẩu nhưng bị khóa user (`USER_LOCKED`) không ghi dòng nào vào `login_attempts` — không phải lần đoán.
+  - Mọi lần chặn ghi audit log `auth_login_locked`; kiểm tra khóa chạy **trước** bcrypt để kẻ đoán mật khẩu không tiêu tốn CPU bcrypt của hệ thống.
 - **Audit log chỉ thêm dòng (TV2, F2):**
   - `banking_app` chỉ có `SELECT`, `INSERT` trên `audit_logs`; `PUBLIC` bị `REVOKE ALL`.
   - Trigger chặn `UPDATE`, `DELETE`, `TRUNCATE` kể cả với owner, trừ khi thành viên role `audit_maintainer` bật `app.audit_maintenance` trong transaction.
@@ -61,6 +68,19 @@ erDiagram
   - `banking_app` có `SELECT`, `INSERT`, `UPDATE` (worker cập nhật trạng thái), chưa có `DELETE`. Dọn sự kiện đã xử lý làm sau.
   - Partial index `idx_outbox_events_pending (available_at) WHERE status = 'pending'` cho câu poll của worker. `last_error` lưu lỗi gần nhất của handler.
   - Thêm loại sự kiện mới không cần migration (cột varchar), đặt trong enum `OutboxEventType` và kiểu payload trong `OutboxPayloads` của `outbox-event.entity.ts`.
+- **Worker xử lý outbox (TV3, F5):** process riêng `node dist/worker.js` (`npm run start:worker` khi dev), code ở `backend/src/worker/`. Kết nối DB bằng `bank_app`.
+  - **Mỗi sự kiện một transaction:** lấy một sự kiện `pending` đã đến hạn (`available_at <= now()`) bằng `FOR UPDATE SKIP LOCKED`, chạy handler với cùng `manager`, đánh dấu `done`, commit. Dữ liệu handler ghi (ví dụ `fraud_flags`) và trạng thái `done` commit cùng nhau. Nhiều worker chạy song song không lấy trùng sự kiện.
+  - **Handler lỗi:** transaction rollback, kể cả dữ liệu handler đã ghi. Một transaction khác tăng `attempts`, ghi `last_error` (tối đa 1.000 ký tự), lùi `available_at` thêm `min(base · 2^(n − 1), max)` với `n` là số lần đã lỗi (5 giây, 10 giây, 20 giây...). Lần lỗi thứ `OUTBOX_MAX_ATTEMPTS` thì chuyển `failed`, có `processed_at`, worker không lấy lại nữa.
+  - Mặc định: poll mỗi 2 giây, tối đa 20 sự kiện mỗi lần, 5 lần thử, backoff 5 giây gấp đôi tới tối đa 10 phút. Đổi bằng các biến `OUTBOX_*` trong `.env.example`.
+  - **Chỉ lấy loại sự kiện đã đăng ký handler.** Loại chưa có handler giữ nguyên `pending`, không bị đánh dấu `failed`. Hiện chưa có handler nào: sự kiện `TRANSFER_COMPLETED` nằm chờ tới khi F6 đăng ký handler, lúc đó worker xử lý dần phần tồn.
+  - **Quy ước cho handler:**
+    1. Idempotent: một sự kiện có thể chạy lại, ví dụ khi người vận hành đặt sự kiện `failed` về `pending`, hoặc handler có việc nằm ngoài DB (gửi email) không rollback được khi worker chết giữa chừng. Ghi bằng `INSERT ... ON CONFLICT DO NOTHING` (`.orIgnore()`), có ràng buộc unique tương ứng.
+    2. Không bắt lỗi rồi thử lại trong transaction: sau một lỗi cả transaction bị hủy. Cứ ném lỗi ra, worker sẽ thử lại.
+    3. So sánh thời gian trong SQL theo `transactions.created_at`, không qua `Date` của JS (xem "Payload không có mốc thời gian" ở trên).
+    4. Đăng ký trong `onModuleInit` qua `OutboxHandlerRegistry.register(eventType, handler)`, module handler thêm vào `imports` của `WorkerModule`.
+  - **Tắt an toàn:** `SIGTERM` (`docker stop`) hoặc `SIGINT`(`Ctrl C`) thì ngừng lấy sự kiện mới, chờ sự kiện đang xử lý xong, đóng kết nối rồi thoát. Tín hiệu lần hai thì thoát ngay; transaction dở bị rollback, sự kiện vẫn `pending`.
+  - **Rủi ro đã biết:** `attempts` chỉ tăng khi handler ném lỗi. Một sự kiện làm worker chết hẳn (hết bộ nhớ, bị kill giữa handler) sẽ được lấy lại mãi mà không bao giờ thành `failed`. Thấy worker khởi động lại liên tục thì tìm sự kiện `pending` cũ nhất và đánh dấu `failed` bằng tay.
+  - **Xử lý lại sự kiện `failed`:** đọc `last_error`, sửa nguyên nhân, rồi `UPDATE outbox_events SET status = 'pending', attempts = 0, available_at = now(), processed_at = NULL WHERE id = ...`.
 
 - **Đối soát (TV1, F7):**
   - 3 kiểm tra:
@@ -96,9 +116,9 @@ Người phụ trách được chỉnh khi làm và cập nhật mục này tron
 |---|---|---|---|
 | Enum `user_role` | **Xong tuần 7:** có `customer`, `operator`, `auditor`, `admin` | TV2 | 7 |
 | Bảng `audit_logs` | **Xong tuần 7:** xem mục "Audit log chỉ thêm dòng" ở trên | TV2 | 7 |
-| `users` | Thêm cột đếm số lần đăng nhập sai, thời điểm hết tạm khóa | TV2 | 9 |
+| Bảng `login_attempts` | **Xong tuần 9:** thay cho thêm cột trên `users` — bảng riêng append-only bằng GRANT, xem mục "Khóa đăng nhập sai nhiều lần" ở trên | TV2 | 9 |
 | `transactions` | **Xong tuần 7:** dùng trạng thái `failed` kèm `failure_reason`, không cần migration. Xem quy tắc "Giao dịch failed" ở trên | TV3 | 7 |
-| Bảng `outbox_events` | **Xong tuần 8 (phần ghi sự kiện):** thêm cột `last_error`, xem mục "Outbox" ở trên. Worker đọc sự kiện làm ở PR sau | TV3 | 8 |
+| Bảng `outbox_events` | **Xong tuần 8:** thêm cột `last_error`. Chuyển khoản ghi sự kiện, worker lấy và xử lý, xem mục "Outbox" và "Worker xử lý outbox" ở trên | TV3 | 8 |
 | Bảng `fraud_flags` | id, transaction_id, rule_code, score, status (open, confirmed, dismissed), reviewed_by, reviewed_at, note, created_at | TV3 | 8 |
 | Bảng `reconciliation_reports` | **Xong tuần 8:** xem mục "Đối soát" ở trên | TV1 | 8 |
 

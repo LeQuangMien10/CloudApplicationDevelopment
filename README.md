@@ -27,6 +27,7 @@ npm run migration:run             # tạo bảng
 npm run db:app-user               # tạo DB user cho backend (bank_app)
 npm run seed                      # dữ liệu mẫu
 npm run start:dev                 # http://localhost:3000/api
+npm run start:worker              # worker xử lý outbox, chạy ở terminal khác (không bắt buộc)
 ```
 
 Swagger: http://localhost:3000/api/docs
@@ -76,7 +77,7 @@ Tài khoản mẫu sau khi seed:
 |---|---|---|
 | TV1 Miền | Trưởng nhóm backend, đối soát, ADR, đánh giá AI | `backend/src/database`, `backend/src/common`, `docs/` |
 | TV2 Châu Anh | Xác thực, phân quyền, audit log, khóa tài khoản | `backend/src/auth`, `backend/src/users`, `backend/src/audit` |
-| TV3 Nhật | Giao dịch, worker, phát hiện bất thường | `backend/src/transactions`, `backend/src/accounts`, `backend/src/fraud` |
+| TV3 Nhật | Giao dịch, worker, phát hiện bất thường | `backend/src/transactions`, `backend/src/accounts`, `backend/src/worker`, `backend/src/fraud` |
 | TV4 Tú | Frontend | `frontend/` |
 | TV5 Hiếu | Cloud và DevOps | `infra/`, `.github/`, Dockerfile |
 
