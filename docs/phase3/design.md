@@ -1,6 +1,6 @@
 # Phase 3: thiết kế
 
-API dưới đây là bản dự kiến, khi làm phải đưa vào [api.md](../api.md) đúng format endpoint và bảng lỗi hiện có; thay đổi schema đưa vào [database.md](../database.md); test thủ công thêm vào [kiem-thu-phase-1.md](../phase1/kiem-thu-phase-1.md) mục 5f, 5g (5d, 5e đã là của Issue #11 và F9); rủi ro mục 9 đưa vào threat-model.md (file sẽ có ở main sau khi PR threat model của F10 merge). Đặc tả này tự chứa: người làm không cần đọc lại quyết định ở nơi khác.
+API dưới đây là bản dự kiến, khi làm phải đưa vào [api.md](../api.md) đúng format endpoint và bảng lỗi hiện có; thay đổi schema đưa vào [database.md](../database.md); test thủ công thêm vào [kiem-thu-phase-1.md](../phase1/kiem-thu-phase-1.md) mục 5f, 5g (5d, 5e đã là của Issue #11 và F9); rủi ro mục 9 đưa vào [threat-model.md](../threat-model.md). Đặc tả này tự chứa: người làm không cần đọc lại quyết định ở nơi khác.
 
 Yêu cầu xem [spec.md](spec.md), bảng việc xem [task.md](task.md).
 
@@ -58,6 +58,8 @@ DTO: `fullName` giữ nguyên (`@MinLength(2) @MaxLength(100)`); `phone` validat
 
 Luồng trong **một DB transaction**: `SELECT ... FOR UPDATE` dòng otp theo SĐT → mã đã dùng, hết hạn hoặc sai thì tăng `attempts`, ghi audit `auth_otp_failed` (standalone), ném `400 OTP_INVALID` hoặc `423 OTP_ATTEMPTS_EXCEEDED` khi đủ 5 lần → mã đúng thì INSERT User + Account (số dư 0, tái dùng logic tạo tài khoản của đăng ký hiện tại) → `UPDATE otp_codes SET consumed_at = now()` → `AuditService.log(manager, ...)` action `auth_register` → commit.
 
+Ghi chú: so khớp bcrypt diễn ra **trong** transaction đang giữ `FOR UPDATE` — lệch với ghi chú "hash trước transaction" của `auth.service.ts` hiện tại, chấp nhận có chủ đích vì bộ đếm `attempts` phải kiểm tra và tăng dưới cùng một khóa (~100ms giữ khóa dòng otp, chấp nhận được ở quy mô này).
+
 | HTTP | Code | Khi nào |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | DTO sai |
@@ -75,7 +77,7 @@ Luồng trong **một DB transaction**: `SELECT ... FOR UPDATE` dòng otp theo S
 { "accessToken": "<jwt>", "expiresIn": 900 }
 ```
 
-DTO: `identifier` `@IsString() @MinLength(3) @MaxLength(255)`; `password` giữ nguyên. Có `@` → tra cứu theo email (chữ thường), không → chuẩn hóa SĐT rồi tra cứu theo `phone`; một trong hai không thấy thì so khớp với `DUMMY_HASH` như hiện tại. JWT payload `{ sub, role }` và `JWT_EXPIRES_IN` không đổi; `jwt.strategy` vẫn query DB mỗi request nên khóa user có hiệu lực với token cũ.
+DTO: `identifier` `@Transform(toLowerTrim) @IsString() @MinLength(3) @MaxLength(255)` (trim + chữ thường như `LoginDto` hiện có, giữ viền hành vi cũ); `password` giữ nguyên. Có `@` → tra cứu theo email (chữ thường), không → chuẩn hóa SĐT rồi tra cứu theo `phone`; một trong hai không thấy thì so khớp với `DUMMY_HASH` như hiện tại. JWT payload `{ sub, role }` và `JWT_EXPIRES_IN` không đổi; `jwt.strategy` vẫn query DB mỗi request nên khóa user có hiệu lực với token cũ.
 
 | HTTP | Code | Khi nào |
 |---|---|---|
@@ -91,7 +93,7 @@ Response thêm `"phone": "84901234567"` (staff: `"phone": null`). Không đổi 
 
 ## 4. Migration và schema
 
-PR F11: một migration `backend/src/database/migrations/1761000000000-AddPhoneAndOtpCodes.ts` (timestamp tăng dần: main đã dùng 17604–17608, F9 chiếm 17609), SQL thuần qua `q.query()`, `down` revoke quyền trước khi drop:
+PR F11: một migration `backend/src/database/migrations/1761000000000-AddPhoneAndOtpCodes.ts` (timestamp tăng dần: main đã dùng 17604–17609, dòng 17609 là `CreateLoginAttempts` của F9), SQL thuần qua `q.query()`, `down` revoke quyền trước khi drop:
 
 ```sql
 -- up
@@ -138,7 +140,7 @@ ALTER TABLE users DROP COLUMN phone;
 | Cooldown yêu cầu lại | 60 giây theo SĐT → `429 RATE_LIMITED` | throttler track `otp-phone` (ttl 60s, limit 1), tái dùng pattern `RateLimitedGuard` của F9 — guard phải override `getTracker` key theo SĐT **đã chuẩn hóa**, không theo body thô (`0901234567` và `+84901234567` phải là một key) |
 | Throttle theo IP | `RATE_LIMIT_OTP_PER_MIN` (mặc định 5/phút) → `429` | throttler track `otp-ip`, đọc env lúc request như F9 |
 
-Ngưỡng nghiệp vụ là hằng số trong code như cách F9 làm (`LOCKOUT_THRESHOLD`); chỉ ngưỡng throttle là env. Env mới thêm vào `backend/.env.example`:
+Ngưỡng nghiệp vụ là hằng số trong code như cách F9 làm (`LOCKOUT_THRESHOLD`); chỉ ngưỡng throttle là env. Env mới thêm vào `.env.example` ở gốc repo (file dùng chung cho docker-compose và backend):
 
 ```
 # Phase 3 (TV2, F11). Ngưỡng OTP request mỗi phút theo IP; bỏ trống thì dùng mặc định trong code
@@ -156,9 +158,9 @@ e2e đặt `OTP_SANDBOX=true` và `RATE_LIMIT_OTP_PER_MIN=1000` trong `test/supp
 
 - `sms-sender.interface.ts`: `export interface SmsSender { sendSms(phone: string, message: string): Promise<void> }`
 - `console-sms.sender.ts`: `ConsoleSmsSender` — `Logger.log(`[SMS -> ${phone}] ${message}`)`, luôn resolve.
-- `sms.module.ts`: provider token `'SMS_SENDER'`, factory đọc `process.env.SMS_PROVIDER`: bỏ trống hoặc `'console'` → `ConsoleSmsSender`; giá trị khác (ví dụ `'sns'` khi chưa có adapter) → **ném lỗi lúc bootstrap** để không tưởng rằng đã gửi SMS thật. Adapter `SnsSmsSender` là việc sau, thêm vào factory là xong.
+- `sms.module.ts`: provider token `'SMS_SENDER'`, factory đọc `process.env.SMS_PROVIDER`: bỏ trống hoặc `'console'` → `ConsoleSmsSender`; giá trị khác (ví dụ `'sns'` khi chưa có adapter) → **ném lỗi lúc bootstrap** để không tưởng rằng đã gửi SMS thật. Đồng thời `OTP_SANDBOX=true` chỉ hợp lệ khi `SMS_PROVIDER=console` — tổ hợp khác cũng fail-fast lúc bootstrap, tránh trường hợp trả `debugCode` trong response trong khi đang gửi SMS thật. Adapter `SnsSmsSender` là việc sau, thêm vào factory là xong.
 
-`OtpService` đặt ở `backend/src/auth/otp.service.ts` (nghiệp vụ OTP thuộc auth). `AuthModule` thêm `TypeOrmModule.forFeature([OtpCode])`, `imports: [SmsModule]`; `AuthService` inject `@Inject('SMS_SENDER')`.
+`OtpService` đặt ở `backend/src/auth/otp.service.ts` (nghiệp vụ OTP thuộc auth). `AuthModule` thêm `TypeOrmModule.forFeature([OtpCode])`, `imports: [SmsModule]`; `OtpService` inject `@Inject('SMS_SENDER')`.
 
 ## 7. Audit log
 
@@ -167,7 +169,7 @@ Cột `action` là varchar nên thêm action không cần migration. Không bao 
 | Action | Ghi bằng | metadata |
 |---|---|---|
 | `auth_otp_requested` | `logStandalone` | `{ phone, sandbox: boolean }` |
-| `auth_otp_failed` | `logStandalone` | `{ phone, reason: 'wrong_code' \| 'expired' \| 'max_attempts' }` |
+| `auth_otp_failed` | `logStandalone` | `{ phone, reason: 'wrong_code' \| 'expired' \| 'consumed' \| 'max_attempts' }` (lỗi thứ 5 của một mã ghi `max_attempts`) |
 | `auth_otp_verified` | `log(manager)` trong transaction đăng ký | `{ phone }` |
 | `auth_register` (có sẵn) | `log(manager)` | thêm `phone` vào metadata hiện có |
 | `auth_login_success/failed/locked` (có sẵn, F9) | như hiện tại | `metadata.email` đổi thành `metadata.identifier` |
@@ -234,6 +236,7 @@ sequenceDiagram
     else còn lượt
         LG->>+AC: login(dto)
         AC->>+AS: login(dto)
+        AS->>AS: identifier có @ ?<br/>đường email : normalizePhone
         AS->>+LA: recentFailures(identifierNorm)
         LA->>+DB: Đếm fail liên tiếp trong 15 phút
         alt đủ 5 lần sai
@@ -241,7 +244,6 @@ sequenceDiagram
             AS->>DB: audit auth_login_locked (standalone)
             AS-->>C: 423 { code: "LOGIN_TEMPORARILY_LOCKED", details.retryAfter }
         else dưới ngưỡng
-            AS->>AS: identifier có @ ?<br/>đường email : normalizePhone
             AS->>DB: SELECT user theo email hoặc phone<br/>(kèm password_hash)
             alt không thấy user hoặc bcrypt sai
                 AS->>DB: record attempt false + audit auth_login_failed
@@ -287,7 +289,10 @@ e2e (pattern hiện có: `Test.createTestingModule` + `setupApp` + supertest và
 - `backend/test/otp-request.e2e-spec.ts`: `200` có `debugCode`; gọi lại trong 60 giây → `429` (cooldown); vượt ngưỡng IP → `429`; SĐT đã đăng ký → `409`; format sai → `400`.
 - `backend/test/register-phone.e2e-spec.ts`: đăng ký đủ 2 bước → `201` có `phone`, `accountNumber`; không gửi email → `201` và `/me` trả `email: null`; sai `otpCode` → `400 OTP_INVALID`; sai 5 lần → `423`; mã hết hạn (UPDATE `expires_at` về quá khứ bằng owner data source như cách F9 làm trong `login-lockout.e2e-spec.ts`); SĐT trùng → `409`.
 - `backend/test/login-identifier.e2e-spec.ts`: đăng nhập bằng SĐT khách → `200`; bằng email staff → `200`; sai → `401` message mới; sai 5 lần theo SĐT → đúng mật khẩu vẫn `423`; `429` theo IP.
-- **Sửa e2e cũ** vì break contract đăng ký: helper `registerCustomer` viết inline trong `app`, `transfer`, `accounts`, `accounts-lookup`, `audit`, `operator-accounts`, `roles`, `rollback`, `deadlock` tách ra thành `backend/test/support/register-customer.ts` dùng luồng SĐT + `debugCode` mới, rồi các file dùng lại. Đây là khoản việc lớn nhất của F12.
+- **Sửa e2e cũ vì hai break contract của phase này** (rà bằng `grep -rl 'auth/register\|auth/login' backend/test`):
+  - Đổi DTO đăng ký ảnh hưởng 6 file gọi `/api/auth/register`: `app`, `audit`, `roles` (gọi trực tiếp), `login-lockout` (helper `register` của F9), `operator-accounts` và `operator-account-lookup` (helper `registerCustomer` viết inline) — tách helper dùng chung `backend/test/support/register-customer.ts` theo luồng SĐT + `debugCode` mới. Các file còn lại (`transfer`, `accounts`, `accounts-lookup`, `rollback`, `deadlock`) dùng user seed, không gọi register, không vỡ.
+  - Đổi `email` → `identifier` ở login ảnh hưởng 8 file e2e: `app`, `audit`, `login-ip-rate-limit`, `login-lockout`, `operator-account-lookup`, `operator-accounts`, `roles`, `transfer-rate-limit`, và collection `test/postman/transactions.postman_collection.json` — body `{ email, password }` đổi thành `{ identifier, password }`.
+  Đây là khoản việc lớn nhất của F12.
 
 ## 11. Seed
 

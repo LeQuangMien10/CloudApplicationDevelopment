@@ -8,7 +8,7 @@ Kênh gửi SMS được trừu tượng hóa qua interface `SmsSender`: môi tr
 
 ## Phụ thuộc
 
-- **F9 (rate limit, khóa đăng nhập) phải merge trước F11.** F9 đang ở nhánh `feat/rate-limit-login-lockout`. F11 tái dùng `RateLimitedGuard` (`429 RATE_LIMITED` kèm `retryAfter`), bảng `login_attempts`, pattern khóa `423` và env `RATE_LIMIT_*_PER_MIN` của F9.
+- F9 (rate limit, khóa đăng nhập) **đã merge vào main** (PR #18). F11 tái dùng `RateLimitedGuard` (`429 RATE_LIMITED` kèm `retryAfter`), bảng `login_attempts`, pattern khóa `423` và env `RATE_LIMIT_*_PER_MIN` của F9.
 - F12 phải merge sau F11 (cần cột `phone` và luồng đăng ký mới).
 
 ## Phân quyền
