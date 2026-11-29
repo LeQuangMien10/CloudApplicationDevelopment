@@ -26,7 +26,7 @@ Chọn A: dự án sở hữu cả frontend nên breaking change chấp nhận �
 
 ## 3. API
 
-### `POST /api/auth/otp/request` → `200` (công khai)
+### `POST /api/auth/otp/request` → `200` (công khai; POST mặc định là 201 nên dùng `@HttpCode(HttpStatus.OK)` như `login` đang làm)
 
 ```json
 // request
@@ -91,7 +91,7 @@ Response thêm `"phone": "84901234567"` (staff: `"phone": null`). Không đổi 
 
 ## 4. Migration và schema
 
-PR F11: một migration `backend/src/database/migrations/1760800000000-AddPhoneAndOtpCodes.ts` (tiếp dải timestamp 17604–17607 đã dùng), SQL thuần qua `q.query()`, `down` revoke quyền trước khi drop:
+PR F11: một migration `backend/src/database/migrations/1761000000000-AddPhoneAndOtpCodes.ts` (timestamp tăng dần: main đã dùng 17604–17608, F9 chiếm 17609), SQL thuần qua `q.query()`, `down` revoke quyền trước khi drop:
 
 ```sql
 -- up
@@ -117,7 +117,7 @@ GRANT SELECT, INSERT, UPDATE ON otp_codes TO banking_app;
 REVOKE ALL ON otp_codes FROM banking_app;
 DROP TABLE otp_codes;
 DROP INDEX users_phone_key;
-ALTER TABLE users ALTER COLUMN email SET NOT NULL;
+ALTER TABLE users ALTER COLUMN email SET NOT NULL;  -- chỉ chạy được khi chưa có khách đăng ký không email; thực tế chỉ áp dụng trên DB dev qua db:reset
 ALTER TABLE users DROP COLUMN phone;
 ```
 
@@ -198,7 +198,7 @@ sequenceDiagram
         OS-->>C: 200 { expiresIn: 300, debugCode? }
     end
     deactivate OS
-    C->>+AC: POST /api/auth/register { fullName, phone, otpCode, password }
+    C->>AC: POST /api/auth/register { fullName, phone, otpCode, password }
     AC->>+AS: register(dto)
     AS->>DB: BEGIN; SELECT otp FOR UPDATE
     alt mã sai / hết hạn / đã dùng
@@ -211,6 +211,8 @@ sequenceDiagram
         AS->>DB: COMMIT
         AS-->>C: 201 { id, fullName, phone, email, accountNumber }
     end
+    deactivate AS
+    deactivate AC
 ```
 
 Đăng nhập bằng identifier:
@@ -249,12 +251,17 @@ sequenceDiagram
             else mật khẩu đúng, active
                 AS->>DB: record attempt true (reset bộ đếm)
                 AS->>+JS: signAsync({ sub, role })
-                JS-->>AS: accessToken
+                JS-->>-AS: accessToken
                 AS->>DB: audit auth_login_success
                 AS-->>C: 200 { accessToken, expiresIn: 900 }
             end
         end
     end
+    deactivate LA
+    deactivate DB
+    deactivate AS
+    deactivate AC
+    deactivate LG
 ```
 
 ## 9. Rủi ro bảo mật (đưa vào threat-model.md ở PR code)
