@@ -1,6 +1,6 @@
 # Phase 3: thiết kế
 
-API dưới đây là bản dự kiến, khi làm phải đưa vào [api.md](../api.md) đúng format endpoint và bảng lỗi hiện có; thay đổi schema đưa vào [database.md](../database.md); test thủ công thêm vào [kiem-thu-phase-1.md](../phase1/kiem-thu-phase-1.md) mục 5e, 5f; rủi ro mục 9 đưa vào threat-model.md (file sẽ có ở main sau khi PR threat model của F10 merge). Đặc tả này tự chứa: người làm không cần đọc lại quyết định ở nơi khác.
+API dưới đây là bản dự kiến, khi làm phải đưa vào [api.md](../api.md) đúng format endpoint và bảng lỗi hiện có; thay đổi schema đưa vào [database.md](../database.md); test thủ công thêm vào [kiem-thu-phase-1.md](../phase1/kiem-thu-phase-1.md) mục 5f, 5g (5d, 5e đã là của Issue #11 và F9); rủi ro mục 9 đưa vào threat-model.md (file sẽ có ở main sau khi PR threat model của F10 merge). Đặc tả này tự chứa: người làm không cần đọc lại quyết định ở nơi khác.
 
 Yêu cầu xem [spec.md](spec.md), bảng việc xem [task.md](task.md).
 
@@ -135,7 +135,7 @@ ALTER TABLE users DROP COLUMN phone;
 | Hạn dùng | 5 phút (`expiresIn: 300`) | hằng `OTP_TTL_MINUTES = 5` |
 | Dùng một lần | `consumed_at` set trong cùng transaction tạo user | logic |
 | Nhập sai tối đa | 5 lần → mã vô hiệu, `423 OTP_ATTEMPTS_EXCEEDED` | hằng `OTP_MAX_ATTEMPTS = 5` |
-| Cooldown yêu cầu lại | 60 giây theo SĐT → `429 RATE_LIMITED` | throttler track `otp-phone` (ttl 60s, limit 1), tái dùng pattern `RateLimitedGuard` của F9 |
+| Cooldown yêu cầu lại | 60 giây theo SĐT → `429 RATE_LIMITED` | throttler track `otp-phone` (ttl 60s, limit 1), tái dùng pattern `RateLimitedGuard` của F9 — guard phải override `getTracker` key theo SĐT **đã chuẩn hóa**, không theo body thô (`0901234567` và `+84901234567` phải là một key) |
 | Throttle theo IP | `RATE_LIMIT_OTP_PER_MIN` (mặc định 5/phút) → `429` | throttler track `otp-ip`, đọc env lúc request như F9 |
 
 Ngưỡng nghiệp vụ là hằng số trong code như cách F9 làm (`LOCKOUT_THRESHOLD`); chỉ ngưỡng throttle là env. Env mới thêm vào `backend/.env.example`:
