@@ -36,7 +36,7 @@ Mất gì, rủi ro gì.
 | [003](003-dong-bo-va-bat-dong-bo.md) | Chuyển tiền đồng bộ, việc nền bất đồng bộ | Đã chốt | TV1 |
 | [004](004-khoa-bi-quan.md) | Khóa bi quan khi chuyển tiền | Đã chốt | TV1, TV3 |
 | [005](005-so-cai-kep.md) | Sổ cái kép kèm cột số dư, bảo vệ ở tầng DB | Đã chốt | TV1, TV3 |
-| [006](006-deploy-ec2-docker-compose.md) | Deploy lên một máy EC2 chạy docker compose | Chờ TV5 bổ sung | TV1, TV5 |
+| [006](006-deploy-ec2-docker-compose.md) | Deploy lên một máy EC2 chạy docker compose | Đã chốt | TV1, TV5 |
 | [007](007-outbox-postgresql.md) | Hàng đợi bằng bảng outbox trong PostgreSQL | Chờ TV3 bổ sung | TV1, TV3 |
 | 008 | Phát hiện bất thường bằng luật kết hợp Isolation Forest, không dùng LLM | Viết ở tuần 11 | TV1 |
 
