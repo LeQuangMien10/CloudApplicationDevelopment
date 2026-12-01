@@ -20,6 +20,10 @@ import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { UserRole } from '../users/entities/user.entity.js';
 import { ListReconciliationReportsQuery } from './dto/list-reconciliation-reports.query.js';
+import {
+  ReconciliationReportResponse,
+  toReconciliationReportResponse,
+} from './dto/reconciliation-report.response.js';
 import { ReconciliationTrigger } from './entities/reconciliation-report.entity.js';
 import { ReconciliationService } from './reconciliation.service.js';
 
@@ -34,15 +38,21 @@ export class ReconciliationController {
 
   @Get('reports')
   @ApiOperation({ summary: 'Danh sách báo cáo đối soát, mới nhất trước' })
-  list(@Query() query: ListReconciliationReportsQuery) {
-    return this.reconciliationService.findPaginated(query);
+  async list(@Query() query: ListReconciliationReportsQuery) {
+    const page = await this.reconciliationService.findPaginated(query);
+    return { ...page, items: page.items.map(toReconciliationReportResponse) };
   }
 
   @Get('reports/:id')
   @ApiOperation({ summary: 'Chi tiết một báo cáo đối soát' })
+  @ApiResponse({ status: 200, type: ReconciliationReportResponse })
   @ApiResponse({ status: 404, description: 'RECONCILIATION_REPORT_NOT_FOUND' })
-  get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.reconciliationService.findOne(id);
+  async get(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ReconciliationReportResponse> {
+    return toReconciliationReportResponse(
+      await this.reconciliationService.findOne(id),
+    );
   }
 
   @Post('run')
@@ -50,15 +60,23 @@ export class ReconciliationController {
   @ApiOperation({
     summary: 'Chạy đối soát ngay, trả về báo cáo vừa lưu. Ghi audit log',
   })
-  @ApiResponse({ status: 201, description: 'Báo cáo, status ok hoặc mismatch' })
+  @ApiResponse({
+    status: 201,
+    type: ReconciliationReportResponse,
+    description: 'Báo cáo, status ok hoặc mismatch',
+  })
   @ApiResponse({
     status: 409,
     description: 'RECONCILIATION_IN_PROGRESS: đang có lần đối soát khác chạy',
   })
-  run(@CurrentUser() admin: RequestUser) {
-    return this.reconciliationService.run({
-      trigger: ReconciliationTrigger.MANUAL,
-      actor: admin,
-    });
+  async run(
+    @CurrentUser() admin: RequestUser,
+  ): Promise<ReconciliationReportResponse> {
+    return toReconciliationReportResponse(
+      await this.reconciliationService.run({
+        trigger: ReconciliationTrigger.MANUAL,
+        actor: admin,
+      }),
+    );
   }
 }
