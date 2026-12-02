@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
 import { openOwnerDataSource } from './support/owner-data-source.js';
+import { registerCustomer } from './support/register-customer.js';
 
 // Cần PostgreSQL đã chạy migration + seed: npm run db:reset hoặc migration:run + seed
 describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
@@ -38,10 +39,7 @@ describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
   }
 
   async function register(email: string) {
-    await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: 'Khách F9', email, password: 'Password@123' })
-      .expect(201);
+    await registerCustomer(app, { fullName: 'Khách F9', email });
   }
 
   function login(email: string, password: string) {

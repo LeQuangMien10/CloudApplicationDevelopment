@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
 import { AuditAction } from '../src/audit/entities/audit-log.entity.js';
 import { openOwnerDataSource } from './support/owner-data-source.js';
+import { registerCustomer as registerCustomerVia2Steps } from './support/register-customer.js';
 
 // Cần PostgreSQL đã chạy migration + seed: npm run db:reset hoặc migration:run + seed
 describe('Operator khóa, mở tài khoản ngân hàng (F3, e2e)', () => {
@@ -38,10 +39,7 @@ describe('Operator khóa, mở tài khoản ngân hàng (F3, e2e)', () => {
 
   async function registerCustomer(name: string) {
     const email = `f3-${name}-${Date.now()}@example.com`;
-    await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: name, email, password: 'Password@123' })
-      .expect(201);
+    await registerCustomerVia2Steps(app, { fullName: name, email });
     const token = await loginAs(email, 'Password@123');
     const accounts = await request(app.getHttpServer())
       .get('/api/accounts/me')

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
+import { registerCustomer, uniquePhone } from './support/register-customer.js';
 
 // Cần PostgreSQL đang chạy: docker compose up -d db (ở thư mục gốc repo)
 describe('Khung API (e2e)', () => {
@@ -35,17 +36,29 @@ describe('Khung API (e2e)', () => {
     expect(res.headers['x-request-id']).toBe('test-req-1');
   });
 
-  it('luồng auth: đăng ký -> đăng nhập -> /auth/me', async () => {
+  it('luồng auth: đăng ký (2 bước OTP) -> đăng nhập -> /auth/me', async () => {
     const email = `e2e-${Date.now()}@example.com`;
+    const phone = uniquePhone();
 
+    const otp = await request(app.getHttpServer())
+      .post('/api/auth/otp/request')
+      .send({ phone })
+      .expect(200);
     const reg = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({ fullName: 'E2E User', email, password: 'Password@123' })
+      .send({
+        fullName: 'E2E User',
+        phone,
+        otpCode: otp.body.debugCode,
+        email,
+        password: 'Password@123',
+      })
       .expect(201);
     expect(reg.body).toEqual({
       id: expect.any(String),
       fullName: 'E2E User',
       email,
+      phone: expect.stringMatching(/^84\d{9}$/),
       accountNumber: expect.any(String),
     });
 
@@ -116,17 +129,10 @@ describe('Khung API (e2e)', () => {
       .expect(200);
     const adminToken = adminLogin.body.accessToken;
 
-    const reg = await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({
-        fullName: 'Lock Me',
-        email: `lock-${Date.now()}@example.com`,
-        password: 'Password@123',
-      })
-      .expect(201);
+    const reg = await registerCustomer(app, { fullName: 'Lock Me' });
     const userLogin = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email: reg.body.email, password: 'Password@123' })
+      .send({ email: reg.email, password: 'Password@123' })
       .expect(200);
     const me = await request(app.getHttpServer())
       .get('/api/auth/me')
@@ -150,7 +156,7 @@ describe('Khung API (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email: reg.body.email, password: 'Password@123' })
+      .send({ email: reg.email, password: 'Password@123' })
       .expect(401);
 
     await request(app.getHttpServer())

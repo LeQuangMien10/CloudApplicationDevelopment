@@ -240,8 +240,11 @@ describe('OtpService.peekOtp + recordFailure (F11)', () => {
   });
 
   describe('recordFailure — tăng attempts NGOÀI transaction, không rollback nuốt được', () => {
+    // repo.query với UPDATE trả [rows, rowCount] theo driver Postgres của TypeORM
+    const updateResult = (attempts: number) => [[{ attempts }], 1];
+
     it('lần 5 (attempts chạm OTP_MAX_ATTEMPTS) -> maxAttempts true, audit reason max_attempts', async () => {
-      otpCodes.query.mockResolvedValue([{ attempts: 5 }]);
+      otpCodes.query.mockResolvedValue(updateResult(5));
 
       const res = await service.recordFailure('84901234567', 'otp-1', 'wrong_code');
 
@@ -259,7 +262,7 @@ describe('OtpService.peekOtp + recordFailure (F11)', () => {
     });
 
     it('lần 1-4 -> maxAttempts false, audit giữ reason gốc', async () => {
-      otpCodes.query.mockResolvedValue([{ attempts: 3 }]);
+      otpCodes.query.mockResolvedValue(updateResult(3));
 
       const res = await service.recordFailure('84901234567', 'otp-1', 'wrong_code');
 
