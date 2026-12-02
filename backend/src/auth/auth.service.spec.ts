@@ -18,7 +18,7 @@ describe('AuthService', () => {
   const usersService = { findByEmailWithPassword: vi.fn() };
   const accountsService = { createForUser: vi.fn() };
   const jwtService = { signAsync: vi.fn(), decode: vi.fn() };
-  const manager = { insert: vi.fn() };
+  const manager = { insert: vi.fn(), update: vi.fn() };
   const dataSource = {
     transaction: vi.fn(async (cb: (m: EntityManager) => unknown) =>
       cb(manager),
@@ -29,6 +29,7 @@ describe('AuthService', () => {
     recentFailures: vi.fn(async () => ({ count: 0, oldestFailureAt: null })),
     record: vi.fn(async () => {}),
   };
+  const otpService = { peekOtp: vi.fn(), recordFailure: vi.fn() };
 
   const service = new AuthService(
     dataSource as unknown as DataSource,
@@ -37,10 +38,13 @@ describe('AuthService', () => {
     jwtService as unknown as JwtService,
     auditService as unknown as AuditService,
     loginAttempts as unknown as LoginAttemptsService,
+    otpService as never,
   );
 
   const dto: RegisterDto = {
     fullName: 'Test User',
+    phone: '0901234567',
+    otpCode: '123456',
     email: 'test@example.com',
     password: 'Password@123',
   };
@@ -49,46 +53,153 @@ describe('AuthService', () => {
     vi.clearAllMocks();
   });
 
-  describe('register()', () => {
-    it('tạo user + account trong cùng 1 transaction, không trả passwordHash', async () => {
+  describe('register() — đăng ký bằng SĐT kèm OTP (F11)', () => {
+    beforeEach(() => {
       vi.mocked(hash).mockResolvedValue('hashed-pw' as never);
       manager.insert.mockResolvedValue({ identifiers: [{ id: 'user-1' }] });
+      manager.update.mockResolvedValue({});
       accountsService.createForUser.mockResolvedValue({
         accountNumber: '123456789012',
       });
+      otpService.peekOtp.mockResolvedValue({ ok: true, otpId: 'otp-1' });
+      otpService.recordFailure.mockResolvedValue({ maxAttempts: false });
+    });
 
+    it('tạo user + account trong 1 transaction, xác minh OTP, đánh dấu mã đã dùng, không trả passwordHash', async () => {
       const res = await service.register(dto);
 
       expect(dataSource.transaction).toHaveBeenCalledTimes(1);
+      expect(otpService.peekOtp).toHaveBeenCalledWith(
+        manager,
+        '84901234567',
+        '123456',
+      );
       expect(manager.insert).toHaveBeenCalledWith(User, {
         fullName: dto.fullName,
-        email: dto.email,
+        email: 'test@example.com',
         passwordHash: 'hashed-pw',
+        phone: '84901234567',
       });
       expect(accountsService.createForUser).toHaveBeenCalledWith(
         manager,
         'user-1',
       );
+      expect(manager.update).toHaveBeenCalledWith(
+        expect.anything(),
+        'otp-1',
+        { consumedAt: expect.any(Date) },
+      );
       // audit log ghi trong cùng transaction với thao tác tạo user
+      expect(auditService.log).toHaveBeenCalledWith(
+        manager,
+        expect.objectContaining({
+          action: AuditAction.AUTH_OTP_VERIFIED,
+          metadata: { phone: '84901234567' },
+        }),
+      );
       expect(auditService.log).toHaveBeenCalledWith(manager, {
         actorId: 'user-1',
         actorRole: 'customer',
         action: AuditAction.AUTH_REGISTER,
         targetType: 'user',
         targetId: 'user-1',
-        metadata: { accountNumber: '123456789012' },
+        metadata: { accountNumber: '123456789012', phone: '84901234567' },
       });
       expect(res).toEqual({
         id: 'user-1',
         fullName: 'Test User',
+        phone: '84901234567',
         email: 'test@example.com',
         accountNumber: '123456789012',
       });
       expect(res).not.toHaveProperty('passwordHash');
     });
 
-    it('email trùng -> 409 EMAIL_ALREADY_EXISTS', async () => {
-      vi.mocked(hash).mockResolvedValue('hashed-pw' as never);
+    it('không gửi email thì insert email null và response email null, metadata auth_register vẫn có phone', async () => {
+      const { email: _email, ...khongEmail } = dto;
+      const res = await service.register(khongEmail);
+
+      expect(manager.insert).toHaveBeenCalledWith(
+        User,
+        expect.objectContaining({ email: null, phone: '84901234567' }),
+      );
+      expect(res.email).toBeNull();
+      expect(auditService.log).toHaveBeenCalledWith(
+        manager,
+        expect.objectContaining({
+          action: AuditAction.AUTH_REGISTER,
+          metadata: { accountNumber: '123456789012', phone: '84901234567' },
+        }),
+      );
+    });
+
+    it('mã sai -> recordFailure NGOÀI transaction rồi 400 OTP_INVALID; đúng 5 lần -> 423', async () => {
+      otpService.peekOtp.mockResolvedValue({
+        ok: false,
+        reason: 'wrong_code',
+        otpId: 'otp-1',
+      });
+
+      const err = await service.register(dto).then(
+        () => null,
+        (e) => e,
+      );
+
+      expect(err).toBeInstanceOf(AppException);
+      expect(err.code).toBe('OTP_INVALID');
+      expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+      // bộ đếm tăng NGOÀI transaction: rollback của luồng lỗi không nuốt mất attempts
+      expect(otpService.recordFailure).toHaveBeenCalledWith(
+        '84901234567',
+        'otp-1',
+        'wrong_code',
+      );
+      expect(manager.insert).not.toHaveBeenCalled();
+
+      otpService.recordFailure.mockResolvedValue({ maxAttempts: true });
+      const locked = await service.register(dto).then(
+        () => null,
+        (e) => e,
+      );
+      expect(locked).toBeInstanceOf(AppException);
+      expect(locked.code).toBe('OTP_ATTEMPTS_EXCEEDED');
+      expect(locked.getStatus()).toBe(423);
+    });
+
+    it('không có dòng otp (no_row) -> recordFailure với otpId null, vẫn 400 OTP_INVALID', async () => {
+      otpService.peekOtp.mockResolvedValue({ ok: false, reason: 'no_row' });
+
+      const err = await service.register(dto).then(
+        () => null,
+        (e) => e,
+      );
+
+      expect(err).toBeInstanceOf(AppException);
+      expect(err.code).toBe('OTP_INVALID');
+      expect(otpService.recordFailure).toHaveBeenCalledWith(
+        '84901234567',
+        null,
+        'no_row',
+      );
+    });
+
+    it('SĐT trùng do race (users_phone_key) -> 409 PHONE_ALREADY_EXISTS', async () => {
+      manager.insert.mockRejectedValue({
+        code: '23505',
+        constraint: 'users_phone_key',
+      });
+
+      const err = await service.register(dto).then(
+        () => null,
+        (e) => e,
+      );
+
+      expect(err).toBeInstanceOf(AppException);
+      expect(err.code).toBe('PHONE_ALREADY_EXISTS');
+      expect(err.getStatus()).toBe(HttpStatus.CONFLICT);
+    });
+
+    it('email trùng (users_email_key) -> 409 EMAIL_ALREADY_EXISTS', async () => {
       manager.insert.mockRejectedValue({
         code: '23505',
         constraint: 'users_email_key',

@@ -1,8 +1,8 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { hash } from 'bcrypt';
+import { compare, hash } from 'bcrypt';
 import { randomInt } from 'crypto';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, type EntityManager, Repository } from 'typeorm';
 import { AuditAction } from '../audit/entities/audit-log.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AppException } from '../common/exceptions/app.exception.js';
@@ -93,5 +93,68 @@ export class OtpService {
     return sandbox
       ? { expiresIn: OTP_TTL_SECONDS, debugCode: code }
       : { expiresIn: OTP_TTL_SECONDS };
+  }
+
+  /**
+   * So khớp mã OTP TRONG transaction đăng ký, giữ FOR UPDATE dòng otp mới nhất
+   * của SĐT (design.md §3: chấp nhận giữ khóa ~100ms trong lúc bcrypt so khớp,
+   * để attempts và consumed_at nhất quán dưới cùng một khóa). Khi mã lỗi vẫn
+   * trả kèm otpId của dòng để recordFailure tăng attempts sau khi transaction
+   * chính rollback — rollback không được nuốt mất bộ đếm.
+   */
+  async peekOtp(
+    manager: EntityManager,
+    phone: string,
+    otpCode: string,
+  ): Promise<
+    | { ok: true; otpId: string }
+    | { ok: false; reason: 'wrong_code' | 'expired' | 'consumed'; otpId: string }
+    | { ok: false; reason: 'no_row' }
+  > {
+    const row: OtpCode | null = await manager
+      .createQueryBuilder(OtpCode, 'o')
+      .where('o.phone = :phone', { phone })
+      .orderBy('o.createdAt', 'DESC')
+      .setLock('pessimistic_write')
+      .getOne();
+    if (!row) return { ok: false, reason: 'no_row' };
+
+    const matches = await compare(otpCode, row.codeHash);
+    if (!matches) return { ok: false, reason: 'wrong_code', otpId: row.id };
+    if (row.expiresAt.getTime() < Date.now()) {
+      return { ok: false, reason: 'expired', otpId: row.id };
+    }
+    if (row.consumedAt) return { ok: false, reason: 'consumed', otpId: row.id };
+    return { ok: true, otpId: row.id };
+  }
+
+  /**
+   * Ghi nhận một lần nhập OTP sai, chạy NGOÀI transaction đăng ký (một lệnh
+   * UPDATE duy nhất, tự commit). Attempts chạm OTP_MAX_ATTEMPTS thì audit ghi
+   * reason 'max_attempts'. Không bao giờ ghi mã thô hay hash vào metadata.
+   */
+  async recordFailure(
+    phone: string,
+    otpId: string | null,
+    reason: 'wrong_code' | 'expired' | 'consumed' | 'no_row',
+  ): Promise<{ maxAttempts: boolean }> {
+    let attempts: number | null = null;
+    if (otpId) {
+      const rows = (await this.otpCodes.query(
+        `UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts`,
+        [otpId],
+      )) as Array<{ attempts: number }>;
+      attempts = Number(rows?.[0]?.attempts ?? 0);
+    }
+    const maxAttempts = attempts !== null && attempts >= OTP_MAX_ATTEMPTS;
+    await this.auditService.logStandalone({
+      actorId: null,
+      actorRole: null,
+      action: AuditAction.AUTH_OTP_FAILED,
+      targetType: 'user',
+      targetId: null,
+      metadata: { phone, reason: maxAttempts ? 'max_attempts' : reason },
+    });
+    return { maxAttempts };
   }
 }

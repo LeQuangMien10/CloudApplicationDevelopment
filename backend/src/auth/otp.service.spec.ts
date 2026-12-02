@@ -1,6 +1,10 @@
 import { HttpStatus } from '@nestjs/common';
-import { hash } from 'bcrypt';
-import { IsNull, type Repository } from 'typeorm';
+import { compare, hash } from 'bcrypt';
+import {
+  IsNull,
+  type EntityManager,
+  type Repository,
+} from 'typeorm';
 import { AuditAction } from '../audit/entities/audit-log.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AppException } from '../common/exceptions/app.exception.js';
@@ -123,5 +127,161 @@ describe('OtpService.request (F11)', () => {
     expect(err).toBeInstanceOf(AppException);
     expect(err.code).toBe('VALIDATION_ERROR');
     expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+  });
+});
+
+describe('OtpService.peekOtp + recordFailure (F11)', () => {
+  const otpCodes = {
+    update: vi.fn(async () => ({})),
+    insert: vi.fn(async () => ({})),
+    query: vi.fn(async () => [{ attempts: 1 }]),
+  };
+  const smsSender = { sendSms: vi.fn(async () => {}) };
+  const usersService = { findByPhone: vi.fn() };
+  const auditService = { log: vi.fn(), logStandalone: vi.fn(async () => {}) };
+
+  const service = new OtpService(
+    otpCodes as unknown as Repository<OtpCode>,
+    smsSender as unknown as SmsSender,
+    usersService as unknown as UsersService,
+    auditService as unknown as AuditService,
+  );
+
+  const manager = { createQueryBuilder: vi.fn() };
+
+  /** Chuỗi query builder FOR UPDATE kết thúc bằng getOne trả về row. */
+  function qbReturns(row: OtpCode | null) {
+    const qb = {
+      where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      setLock: vi.fn().mockReturnThis(),
+      getOne: vi.fn(async () => row),
+    };
+    manager.createQueryBuilder.mockReturnValue(qb);
+    return qb;
+  }
+
+  const validRow = (overrides: Partial<OtpCode> = {}): OtpCode =>
+    ({
+      id: 'otp-1',
+      phone: '84901234567',
+      codeHash: '$2b$12$hash',
+      attempts: 0,
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 300_000),
+      createdAt: new Date(),
+      ...overrides,
+    }) as OtpCode;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hash).mockResolvedValue('otp-hash' as never);
+  });
+
+  describe('peekOtp — so khớp trong transaction giữ FOR UPDATE', () => {
+    it('mã đúng, mã còn hạn và chưa dùng -> { ok: true, otpId }, không ghi gì DB', async () => {
+      const qb = qbReturns(validRow());
+      vi.mocked(compare).mockResolvedValue(true as never);
+
+      const outcome = await service.peekOtp(
+        manager as unknown as EntityManager,
+        '84901234567',
+        '123456',
+      );
+
+      expect(outcome).toEqual({ ok: true, otpId: 'otp-1' });
+      expect(qb.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(otpCodes.update).not.toHaveBeenCalled();
+      expect(otpCodes.insert).not.toHaveBeenCalled();
+    });
+
+    it('không có dòng otp cho SĐT -> { ok: false, reason: no_row }', async () => {
+      qbReturns(null);
+      const outcome = await service.peekOtp(
+        manager as unknown as EntityManager,
+        '84901234567',
+        '123456',
+      );
+      expect(outcome).toEqual({ ok: false, reason: 'no_row' });
+    });
+
+    it('mã sai -> { ok: false, reason: wrong_code, otpId }', async () => {
+      qbReturns(validRow());
+      vi.mocked(compare).mockResolvedValue(false as never);
+      const outcome = await service.peekOtp(
+        manager as unknown as EntityManager,
+        '84901234567',
+        '999999',
+      );
+      expect(outcome).toEqual({ ok: false, reason: 'wrong_code', otpId: 'otp-1' });
+    });
+
+    it('mã đúng nhưng hết hạn -> { ok: false, reason: expired, otpId }', async () => {
+      qbReturns(validRow({ expiresAt: new Date(Date.now() - 1_000) }));
+      vi.mocked(compare).mockResolvedValue(true as never);
+      const outcome = await service.peekOtp(
+        manager as unknown as EntityManager,
+        '84901234567',
+        '123456',
+      );
+      expect(outcome).toEqual({ ok: false, reason: 'expired', otpId: 'otp-1' });
+    });
+
+    it('mã đúng nhưng đã dùng -> { ok: false, reason: consumed, otpId }', async () => {
+      qbReturns(validRow({ consumedAt: new Date(Date.now() - 5_000) }));
+      vi.mocked(compare).mockResolvedValue(true as never);
+      const outcome = await service.peekOtp(
+        manager as unknown as EntityManager,
+        '84901234567',
+        '123456',
+      );
+      expect(outcome).toEqual({ ok: false, reason: 'consumed', otpId: 'otp-1' });
+    });
+  });
+
+  describe('recordFailure — tăng attempts NGOÀI transaction, không rollback nuốt được', () => {
+    it('lần 5 (attempts chạm OTP_MAX_ATTEMPTS) -> maxAttempts true, audit reason max_attempts', async () => {
+      otpCodes.query.mockResolvedValue([{ attempts: 5 }]);
+
+      const res = await service.recordFailure('84901234567', 'otp-1', 'wrong_code');
+
+      expect(res).toEqual({ maxAttempts: true });
+      expect(otpCodes.query).toHaveBeenCalledWith(
+        expect.stringContaining('attempts = attempts + 1'),
+        ['otp-1'],
+      );
+      expect(auditService.logStandalone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.AUTH_OTP_FAILED,
+          metadata: { phone: '84901234567', reason: 'max_attempts' },
+        }),
+      );
+    });
+
+    it('lần 1-4 -> maxAttempts false, audit giữ reason gốc', async () => {
+      otpCodes.query.mockResolvedValue([{ attempts: 3 }]);
+
+      const res = await service.recordFailure('84901234567', 'otp-1', 'wrong_code');
+
+      expect(res).toEqual({ maxAttempts: false });
+      expect(auditService.logStandalone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: { phone: '84901234567', reason: 'wrong_code' },
+        }),
+      );
+    });
+
+    it('không có dòng otp (otpId null) -> không update, vẫn ghi audit reason gốc', async () => {
+      const res = await service.recordFailure('84901234567', null, 'no_row');
+
+      expect(res).toEqual({ maxAttempts: false });
+      expect(otpCodes.query).not.toHaveBeenCalled();
+      expect(auditService.logStandalone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.AUTH_OTP_FAILED,
+          metadata: { phone: '84901234567', reason: 'no_row' },
+        }),
+      );
+    });
   });
 });

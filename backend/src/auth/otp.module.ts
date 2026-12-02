@@ -26,5 +26,6 @@ import { OtpService } from './otp.service.js';
   ],
   controllers: [OtpController],
   providers: [OtpService],
+  exports: [OtpService],
 })
 export class OtpModule {}
