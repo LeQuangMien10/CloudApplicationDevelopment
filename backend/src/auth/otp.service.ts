@@ -141,11 +141,13 @@ export class OtpService {
     let attempts: number | null = null;
     if (otpId) {
       // repo.query với UPDATE trả [rows, rowCount] (đặc thù driver Postgres của TypeORM)
-      const raw = (await this.otpCodes.query(
+      const raw: unknown = await this.otpCodes.query(
         `UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts`,
         [otpId],
-      )) as [Array<{ attempts: number }>, number] | Array<{ attempts: number }>;
-      const updatedRows = Array.isArray(raw?.[0]) ? raw[0] : raw;
+      );
+      const updatedRows = (
+        Array.isArray(raw) && Array.isArray(raw[0]) ? raw[0] : raw
+      ) as Array<{ attempts: number }>;
       attempts = Number(updatedRows?.[0]?.attempts ?? 0);
     }
     const maxAttempts = attempts !== null && attempts >= OTP_MAX_ATTEMPTS;
