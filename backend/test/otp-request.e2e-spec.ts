@@ -101,4 +101,43 @@ describe('Xin mã OTP đăng ký (F11, e2e)', () => {
       savedOtpLimit = undefined;
     }
   });
+
+  it('đăng ký bị throttle theo IP (bucket riêng của register, cùng ngưỡng env OTP)', async () => {
+    // Bucket throttler là per-module: register (AuthModule) đếm riêng với
+    // otp/request (OtpModule) nhưng cùng ngưỡng RATE_LIMIT_OTP_PER_MIN
+    savedOtpLimit = process.env.RATE_LIMIT_OTP_PER_MIN;
+    process.env.RATE_LIMIT_OTP_PER_MIN = '2';
+    const ip = `198.51.100.${Date.now() % 200 + 10}`;
+    try {
+      const phone = newPhone();
+      const otp = await requestOtp(phone).set('X-Forwarded-For', ip).expect(200);
+      await request(app.getHttpServer())
+        .post('/api/auth/register')
+        .set('X-Forwarded-For', ip)
+        .send({
+          fullName: 'Khách Đếm Ngưỡng',
+          phone,
+          otpCode: otp.body.debugCode,
+          password: 'Password@123',
+        })
+        .expect(201);
+      // lượt thứ 2 của bucket register: guard còn cho qua, controller trả 400 mã sai
+      await request(app.getHttpServer())
+        .post('/api/auth/register')
+        .set('X-Forwarded-For', ip)
+        .send({ fullName: 'X', phone: newPhone(), otpCode: '000000', password: 'Password@123' })
+        .expect(400);
+      // lượt thứ 3: guard chặn TRƯỚC controller
+      const limited = await request(app.getHttpServer())
+        .post('/api/auth/register')
+        .set('X-Forwarded-For', ip)
+        .send({ fullName: 'X', phone: newPhone(), otpCode: '000000', password: 'Password@123' })
+        .expect(429);
+      expect(limited.body.code).toBe('RATE_LIMITED');
+    } finally {
+      if (savedOtpLimit === undefined) delete process.env.RATE_LIMIT_OTP_PER_MIN;
+      else process.env.RATE_LIMIT_OTP_PER_MIN = savedOtpLimit;
+      savedOtpLimit = undefined;
+    }
+  });
 });

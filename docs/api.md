@@ -125,6 +125,8 @@ Rate limit và khóa đăng nhập (F9):
 |---|---|---|---|
 | Đăng nhập | 5 lần/phút | IP | `RATE_LIMIT_LOGIN_PER_MIN` |
 | Chuyển khoản | 30 lần/phút | user | `RATE_LIMIT_TRANSFER_PER_MIN` |
+| Xin mã OTP | 5 lần/phút | IP | `RATE_LIMIT_OTP_PER_MIN` |
+| Đăng ký (F11) | 5 lần/phút | IP (bucket riêng của register, cùng env với xin mã) | `RATE_LIMIT_OTP_PER_MIN` |
 | Khóa đăng nhập | sai 5 lần trong 15 phút | email | hằng số trong `login-attempts.service.ts` |
 
 - Vượt ngưỡng rate limit → `429 RATE_LIMITED`, kèm `details.retryAfter` (giây):
@@ -323,6 +325,6 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 422 | `SAME_ACCOUNT` | Chuyển cho chính tài khoản nguồn, không lưu giao dịch `failed` (TV3) |
 | 423 | `LOGIN_TEMPORARILY_LOCKED` | Sai mật khẩu đủ 5 lần trong 15 phút, tạm khóa đến khi lần sai cũ nhất rời cửa sổ; `details.retryAfter` (giây). Kiểm tra trước khi chạy bcrypt (F9) |
 | 423 | `OTP_ATTEMPTS_EXCEEDED` | Nhập sai mã OTP đủ 5 lần, mã vô hiệu — phải xin mã mới (chờ hết cooldown 60 giây); không có `retryAfter` (F11) |
-| 429 | `RATE_LIMITED` | Vượt rate limit: đăng nhập 5 lần/phút theo IP, chuyển khoản 30 lần/phút theo user (F9), xin mã OTP 5 lần/phút theo IP hoặc trước khi hết cooldown 60 giây theo SĐT (F11); `details.retryAfter` (giây) |
+| 429 | `RATE_LIMITED` | Vượt rate limit: đăng nhập 5 lần/phút theo IP, chuyển khoản 30 lần/phút theo user (F9), xin mã OTP và đăng ký 5 lần/phút theo IP hoặc xin mã trước khi hết cooldown 60 giây theo SĐT (F11); `details.retryAfter` (giây) |
 | 500 | `INTERNAL_ERROR` | Lỗi hệ thống, tra log bằng `requestId` |
 | 503 | `DB_UNAVAILABLE` | `/api/health` không kết nối được database (TV5) |

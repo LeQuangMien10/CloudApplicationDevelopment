@@ -84,9 +84,9 @@ describe('Đăng ký bằng SĐT kèm OTP (F11, e2e)', () => {
     expect(res.body.code).toBe('OTP_INVALID');
   });
 
-  it('sai 5 lần -> 423 OTP_ATTEMPTS_EXCEEDED, không có retryAfter (phải xin mã mới)', async () => {
+  it('sai 5 lần -> 423 OTP_ATTEMPTS_EXCEEDED; mã hết lượt thì mã ĐÚNG cũng bị chặn (phải xin mã mới)', async () => {
     const phone = uniquePhone();
-    await requestOtp(phone).expect(200);
+    const otp = await requestOtp(phone).expect(200);
     const payload = {
       fullName: 'Quá Nhiều Lần',
       phone,
@@ -100,6 +100,13 @@ describe('Đăng ký bằng SĐT kèm OTP (F11, e2e)', () => {
     const fifth = await register({ ...payload, otpCode: '111111' }).expect(423);
     expect(fifth.body.code).toBe('OTP_ATTEMPTS_EXCEEDED');
     expect(fifth.body.details?.retryAfter).toBeUndefined();
+
+    // mã đã chết: lần thứ 6 gửi ĐÚNG mã cũng không đăng ký được
+    const sixth = await register({
+      ...payload,
+      otpCode: otp.body.debugCode,
+    }).expect(423);
+    expect(sixth.body.code).toBe('OTP_ATTEMPTS_EXCEEDED');
   });
 
   it('mã hết hạn -> 400 OTP_INVALID', async () => {

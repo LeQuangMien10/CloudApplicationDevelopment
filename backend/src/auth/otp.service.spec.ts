@@ -237,6 +237,19 @@ describe('OtpService.peekOtp + recordFailure (F11)', () => {
       );
       expect(outcome).toEqual({ ok: false, reason: 'consumed', otpId: 'otp-1' });
     });
+
+    it('mã đã đủ 5 lần sai (attempts chạm ngưỡng) thì CHẾT cả với mã đúng, không đốt bcrypt', async () => {
+      const qb = qbReturns(validRow({ attempts: 5 }));
+      const outcome = await service.peekOtp(
+        manager as unknown as EntityManager,
+        '84901234567',
+        '123456',
+      );
+      expect(outcome).toEqual({ ok: false, reason: 'max_attempts', otpId: 'otp-1' });
+      // chặn TRƯỚC bcrypt: kẻ đoán mã không được tiêu tốn CPU của hệ thống
+      expect(vi.mocked(compare)).not.toHaveBeenCalled();
+      expect(otpCodes.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('recordFailure — tăng attempts NGOÀI transaction, không rollback nuốt được', () => {

@@ -108,7 +108,11 @@ export class OtpService {
     otpCode: string,
   ): Promise<
     | { ok: true; otpId: string }
-    | { ok: false; reason: 'wrong_code' | 'expired' | 'consumed'; otpId: string }
+    | {
+        ok: false;
+        reason: 'wrong_code' | 'expired' | 'consumed' | 'max_attempts';
+        otpId: string;
+      }
     | { ok: false; reason: 'no_row' }
   > {
     const row: OtpCode | null = await manager
@@ -118,6 +122,12 @@ export class OtpService {
       .setLock('pessimistic_write')
       .getOne();
     if (!row) return { ok: false, reason: 'no_row' };
+
+    // Mã đã đủ 5 lần sai thì CHẾT, cả với mã đúng — chặn TRƯỚC bcrypt để
+    // kẻ đoán mã không được tiêu tốn CPU của hệ thống (design.md §5)
+    if (row.attempts >= OTP_MAX_ATTEMPTS) {
+      return { ok: false, reason: 'max_attempts', otpId: row.id };
+    }
 
     const matches = await compare(otpCode, row.codeHash);
     if (!matches) return { ok: false, reason: 'wrong_code', otpId: row.id };
@@ -136,7 +146,7 @@ export class OtpService {
   async recordFailure(
     phone: string,
     otpId: string | null,
-    reason: 'wrong_code' | 'expired' | 'consumed' | 'no_row',
+    reason: 'wrong_code' | 'expired' | 'consumed' | 'no_row' | 'max_attempts',
   ): Promise<{ maxAttempts: boolean }> {
     let attempts: number | null = null;
     if (otpId) {
