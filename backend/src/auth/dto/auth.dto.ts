@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
@@ -55,6 +55,28 @@ export class LoginResponseDto {
 
   @ApiProperty({ example: 900, description: 'Số giây token còn hiệu lực' })
   expiresIn: number;
+}
+
+export class OtpRequestDto {
+  @ApiProperty({
+    example: '0901234567',
+    description: 'Số điện thoại di động Việt Nam, chuẩn hóa ở service',
+  })
+  @Matches(/^\+?84|0\d{9}$/, {
+    message: 'phone phải là số điện thoại di động Việt Nam hợp lệ',
+  })
+  phone: string;
+}
+
+export class OtpRequestResponseDto {
+  @ApiProperty({ example: 300, description: 'Số giây mã còn hiệu lực' })
+  expiresIn: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Chỉ có khi OTP_SANDBOX=true — môi trường thật không bao giờ trả mã',
+  })
+  debugCode?: string;
 }
 
 export class RegisterResponseDto {

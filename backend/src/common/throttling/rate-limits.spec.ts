@@ -45,4 +45,25 @@ describe('RATE_LIMIT_TRACKS — gom cấu hình rate limit một chỗ', () => {
     setEnv('RATE_LIMIT_LOGIN_PER_MIN', 'abc');
     expect(RATE_LIMIT_TRACKS.loginIp.limit()).toBe(5);
   });
+
+  it('otp-ip đọc RATE_LIMIT_OTP_PER_MIN, mặc định 5 (F11)', () => {
+    setEnv('RATE_LIMIT_OTP_PER_MIN', undefined);
+    expect(RATE_LIMIT_TRACKS.otpIp).toEqual({
+      name: 'otp-ip',
+      ttl: 60_000,
+      limit: expect.any(Function),
+    });
+    expect(RATE_LIMIT_TRACKS.otpIp.limit()).toBe(5);
+    setEnv('RATE_LIMIT_OTP_PER_MIN', '9');
+    expect(RATE_LIMIT_TRACKS.otpIp.limit()).toBe(9);
+  });
+
+  it('otp-phone là cooldown 60 giây, 1 yêu cầu — hằng nghiệp vụ, không env (F11)', () => {
+    expect(RATE_LIMIT_TRACKS.otpPhone).toEqual({
+      name: 'otp-phone',
+      ttl: 60_000,
+      limit: expect.any(Function),
+    });
+    expect(RATE_LIMIT_TRACKS.otpPhone.limit()).toBe(1);
+  });
 });
