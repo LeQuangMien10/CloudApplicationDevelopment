@@ -127,6 +127,23 @@ Tài khoản mẫu: `an@example.com`, `binh@example.com`, `chi@example.com` (m�
 | 5e.7 | Đăng nhập đúng giữa chuỗi sai (chưa đủ 5 lần) rồi sai tiếp 4 lần nữa, đăng nhập đúng | Vẫn vào được — thành công giữa chừng đưa bộ đếm về 0 | [ ] | |
 | 5e.8 | `docker compose exec db psql -U bank -d banking -c "UPDATE login_attempts SET success = true WHERE email_norm = '...';"` bằng user `bank` | Sửa được (owner), còn bằng `bank_app` thì lỗi `permission denied` | [ ] | |
 
+## 5f. Đăng ký bằng số điện thoại, xác minh OTP (F11, làm bằng Swagger)
+
+Chạy với `OTP_SANDBOX=true` trong `.env` để Swagger đọc được mã từ response.
+
+| # | Thao tác | Kết quả mong đợi | Đạt | Ghi chú |
+|---|---|---|---|---|
+| 5f.1 | `POST /api/auth/otp/request` với SĐT mới dạng `0901234567` | `200` kèm `debugCode` 6 số (sandbox), console backend in `[SMS -> 84901234567] Ma OTP: ...` | [ ] | |
+| 5f.2 | Xin lại mã ngay cho cùng SĐT | `429 RATE_LIMITED` kèm `details.retryAfter` ≤ 60 (cooldown theo SĐT) | [ ] | |
+| 5f.3 | Xin mã cho SĐT seed `84901234567` (đã đăng ký) | `409 PHONE_ALREADY_EXISTS` | [ ] | |
+| 5f.4 | Xin mã với `phone` sai (`12345`) | `400 VALIDATION_ERROR` | [ ] | |
+| 5f.5 | `POST /api/auth/register` với SĐT + `otpCode` của 5f.1, không gửi `email` | `201`, response `phone: "84901234567"` (chuẩn hóa E.164), `email: null`, có `accountNumber` | [ ] | |
+| 5f.6 | Đăng ký lại đúng SĐT vừa đăng ký ở 5f.5 (xin mã mới sẽ `409`, dùng mã cũ đã consumed) | `400 OTP_INVALID` (mã sai) hoặc `409 PHONE_ALREADY_EXISTS` | [ ] | |
+| 5f.7 | Đăng ký SĐT mới nhưng nhập sai `otpCode` 5 lần | 4 lần đầu `400 OTP_INVALID`, lần 5 `423 OTP_ATTEMPTS_EXCEEDED`, không có `details.retryAfter` | [ ] | |
+| 5f.8 | `docker compose exec db psql -U bank -d banking -c "UPDATE otp_codes SET expires_at = now() - interval '1 minute' WHERE phone = '...';"` rồi đăng ký với đúng mã | `400 OTP_INVALID` (mã hết hạn) | [ ] | |
+| 5f.9 | Auditor `GET /api/audit-logs?action=auth_otp_failed` | Có dòng kèm `metadata.reason` = `max_attempts` cho SĐT của 5f.7, không có mã OTP trong metadata | [ ] | |
+| 5f.10 | Đặt `SMS_PROVIDER=sns` (provider chưa có adapter) rồi khởi động backend | Backend không khởi động, log lỗi rõ ràng (fail-fast, không tưởng rằng đã gửi SMS) | [ ] | Làm xong nhớ trả `SMS_PROVIDER=console` |
+
 ## 6. Toàn vẹn dữ liệu và kỹ thuật
 
 Chạy bằng `docker compose exec db psql -U bank -d banking -c "<câu SQL>"`.

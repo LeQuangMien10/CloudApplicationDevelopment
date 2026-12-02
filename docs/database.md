@@ -18,7 +18,7 @@ erDiagram
 
 | Bảng | Cột chính | Ghi chú |
 |---|---|---|
-| `users` | id, full_name, email, password_hash, role, status | role: customer, operator, auditor, admin. status: active, locked. Operator, auditor là nhân viên ngân hàng, không có tài khoản ngân hàng, chỉ tạo bằng seed |
+| `users` | id, full_name, email, password_hash, phone, role, status | role: customer, operator, auditor, admin. status: active, locked. **F11: `email` nullable** (khách đăng ký bằng SĐT có thể không có email), `phone` E.164 không dấu 11 chữ số (vd. `84901234567`), unique **partial** `WHERE phone IS NOT NULL` — staff không có SĐT, nhiều dòng NULL không vi phạm. Operator, auditor là nhân viên ngân hàng, không có tài khoản ngân hàng, chỉ tạo bằng seed |
 | `accounts` | id, user_id, account_number, balance, currency, status, is_system, version | status: active, frozen, closed |
 | `transactions` | id, type, status, from_account_id, to_account_id, amount, description, failure_reason, initiated_by, completed_at | type: transfer, deposit. status: processing, completed, failed |
 | `ledger_entries` | id, transaction_id, account_id, direction, amount, balance_after | Sổ cái kép, chỉ thêm dòng |
@@ -26,7 +26,8 @@ erDiagram
 | `audit_logs` | id, actor_id, actor_role, action, target_type, target_id, request_id, ip, metadata (jsonb), created_at | Nhật ký kiểm toán (F2). **Chỉ thêm dòng**, xem chi tiết bên dưới |
 | `outbox_events` | id, event_type, payload (jsonb), status, attempts, available_at, last_error, created_at, processed_at | Hàng đợi sự kiện cho worker (F5). status: pending, done, failed. Xem chi tiết bên dưới |
 | `reconciliation_reports` | id, trigger, triggered_by, status, accounts_checked, mismatched_accounts, total_balance, transactions_checked, invalid_transactions, details (jsonb), duration_ms, run_at | Kết quả đối soát (F7). App chỉ có `SELECT`, `INSERT`, xem chi tiết bên dưới |
-| `login_attempts` | id, email_norm, ip, success, created_at | Bằng chứng các lần thử đăng nhập để khóa đăng nhập sai nhiều lần (F9). **Chỉ thêm dòng** bằng quyền: `banking_app` chỉ có `SELECT, INSERT`, không cần trigger. Index `(email_norm, created_at DESC)`. Không có FK tới users để vẫn ghi được cả email không tồn tại |
+| `login_attempts` | id, email_norm, ip, success, created_at | Bằng chứng các lần thử đăng nhập để khóa đăng nhập sai nhiều lần (F9). **Chỉ thêm dòng** bằng quyền: `banking_app` chỉ có `SELECT, INSERT`, không cần trigger. Index `(email_norm, created_at DESC)`. Không có FK tới users để vẫn ghi được cả email không tồn tại. *F12 sẽ đổi ý nghĩa cột `email_norm` thành "identifier đã chuẩn hóa (email hoặc SĐT)" — schema không đổi* |
+| `otp_codes` | id, phone, code_hash, purpose, attempts, consumed_at, expires_at, request_ip, created_at | Mã OTP đăng ký bằng SĐT (F11). Mã lưu bcrypt hash, dùng một lần (`consumed_at`), sai 5 lần thì vô hiệu (`attempts`). `banking_app` có `SELECT, INSERT, UPDATE` (tăng attempts, đánh dấu consumed_at), không có DELETE — dòng cũ vô hại vì mọi truy vấn lọc theo `expires_at`/`consumed_at`. Index `(phone, created_at DESC)` |
 
 ## Quy tắc quan trọng
 
