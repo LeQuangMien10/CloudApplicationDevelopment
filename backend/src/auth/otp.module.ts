@@ -11,7 +11,8 @@ import { OtpService } from './otp.service.js';
 
 /**
  * F11: module riêng cho luồng OTP — mỗi module một bộ track throttler (pattern
- * transactions.module.ts) để track otp-ip/otp-phone không áp lên /auth/login.
+ * transactions.module.ts) để track otp-ip không áp lên /auth/login. Cooldown
+ * theo SĐT không dùng throttler — kiểm tra trong `otp_codes` tại OtpService.
  */
 @Module({
   imports: [
@@ -19,10 +20,7 @@ import { OtpService } from './otp.service.js';
     SmsModule,
     UsersModule,
     AuditModule,
-    ThrottlerModule.forRoot([
-      RATE_LIMIT_TRACKS.otpIp,
-      RATE_LIMIT_TRACKS.otpPhone,
-    ]),
+    ThrottlerModule.forRoot([RATE_LIMIT_TRACKS.otpIp]),
   ],
   controllers: [OtpController],
   providers: [OtpService],

@@ -57,13 +57,4 @@ describe('RATE_LIMIT_TRACKS — gom cấu hình rate limit một chỗ', () => {
     setEnv('RATE_LIMIT_OTP_PER_MIN', '9');
     expect(RATE_LIMIT_TRACKS.otpIp.limit()).toBe(9);
   });
-
-  it('otp-phone là cooldown 60 giây, 1 yêu cầu — hằng nghiệp vụ, không env (F11)', () => {
-    expect(RATE_LIMIT_TRACKS.otpPhone).toEqual({
-      name: 'otp-phone',
-      ttl: 60_000,
-      limit: expect.any(Function),
-    });
-    expect(RATE_LIMIT_TRACKS.otpPhone.limit()).toBe(1);
-  });
 });

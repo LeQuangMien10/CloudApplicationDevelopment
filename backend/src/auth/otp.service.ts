@@ -15,6 +15,8 @@ import { normalizePhone } from './phone.util.js';
 export const OTP_LENGTH = 6;
 export const OTP_TTL_SECONDS = 300;
 export const OTP_MAX_ATTEMPTS = 5;
+/** Cooldown xin lại mã theo SĐT — kiểm tra trong DB, sống qua restart. */
+export const OTP_COOLDOWN_SECONDS = 60;
 
 const BCRYPT_COST = 12;
 
@@ -56,6 +58,26 @@ export class OtpService {
         'PHONE_ALREADY_EXISTS',
         'Số điện thoại đã được sử dụng',
         HttpStatus.CONFLICT,
+      );
+    }
+
+    // Cooldown theo SĐT ĐÃ CHUẨN HÓA, kiểm tra trong DB thay vì bộ nhớ đếm
+    // của throttler: sống qua restart, chạy nhiều backend dùng chung một cửa
+    // sổ, và không phải đọc body thô ở guard trước ValidationPipe
+    const inCooldown = (await this.otpCodes.query(
+      `SELECT EXTRACT(EPOCH FROM (created_at + ($2 || ' seconds')::interval - now()))::int AS retry_after
+       FROM otp_codes
+       WHERE phone = $1 AND created_at > now() - ($2 || ' seconds')::interval
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [normalized, String(OTP_COOLDOWN_SECONDS)],
+    )) as Array<{ retry_after: number }>;
+    if (inCooldown?.length) {
+      throw new AppException(
+        'RATE_LIMITED',
+        'Quá nhiều yêu cầu, thử lại sau',
+        HttpStatus.TOO_MANY_REQUESTS,
+        { retryAfter: Math.max(1, Number(inCooldown[0].retry_after)) },
       );
     }
 

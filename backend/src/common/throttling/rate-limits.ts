@@ -22,16 +22,11 @@ export const RATE_LIMIT_TRACKS = {
     ttl: 60_000,
     limit: () => parsePositiveInt(process.env.RATE_LIMIT_TRANSFER_PER_MIN, 30),
   },
-  // F11: xin mã OTP theo IP
+  // F11: xin mã OTP và đăng ký theo IP — cooldown theo SĐT kiểm tra trong
+  // DB (OtpService), không dùng track throttler
   otpIp: {
     name: 'otp-ip',
     ttl: 60_000,
     limit: () => parsePositiveInt(process.env.RATE_LIMIT_OTP_PER_MIN, 5),
-  },
-  // F11: cooldown xin lại mã theo SĐT — hằng nghiệp vụ, không chỉnh qua env
-  otpPhone: {
-    name: 'otp-phone',
-    ttl: 60_000,
-    limit: () => 1,
   },
 } satisfies Record<string, ThrottlerTrack>;

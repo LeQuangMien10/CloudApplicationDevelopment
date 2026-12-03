@@ -21,6 +21,7 @@ describe('OtpService.request (F11)', () => {
   const otpCodes = {
     update: vi.fn(async () => ({})),
     insert: vi.fn(async () => ({})),
+    query: vi.fn(async () => []),
   };
   const smsSender = { sendSms: vi.fn(async () => {}) };
   const usersService = { findByPhone: vi.fn() };
@@ -71,6 +72,33 @@ describe('OtpService.request (F11)', () => {
       { phone: '84901234567', consumedAt: IsNull() },
       { consumedAt: expect.any(Date) },
     );
+  });
+
+  it('xin lại trong 60 giây -> 429 RATE_LIMITED kèm retryAfter tính từ DB, không cấp mã (cooldown sống qua restart)', async () => {
+    otpCodes.query.mockResolvedValue([{ retry_after: 42 }]);
+
+    const err = await service.request('0901234567', null).catch((e) => e);
+
+    expect(err).toBeInstanceOf(AppException);
+    expect(err.code).toBe('RATE_LIMITED');
+    expect(err.getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
+    expect(err.details.retryAfter).toBe(42);
+    // truy vấn cooldown theo SĐT ĐÃ chuẩn hóa trong cửa sổ 60 giây
+    expect(otpCodes.query).toHaveBeenCalledWith(
+      expect.stringContaining('created_at > now() - ($2 || \' seconds\')::interval'),
+      ['84901234567', '60'],
+    );
+    expect(otpCodes.insert).not.toHaveBeenCalled();
+    expect(smsSender.sendSms).not.toHaveBeenCalled();
+  });
+
+  it('hết cooldown (không có dòng trong cửa sổ 60 giây) thì cấp mã bình thường', async () => {
+    otpCodes.query.mockResolvedValue([]);
+
+    const res = await service.request('0901234567', null);
+
+    expect(res.expiresIn).toBe(300);
+    expect(otpCodes.insert).toHaveBeenCalledTimes(1);
   });
 
   it('OTP_SANDBOX=true thì trả debugCode 6 số, trùng mã trong tin nhắn SMS', async () => {
