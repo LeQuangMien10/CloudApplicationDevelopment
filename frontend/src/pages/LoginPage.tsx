@@ -65,7 +65,8 @@ export const LoginPage: React.FC = () => {
         return;
       }
 
-      navigate(user.role === "operator" ? "/operator" : "/");
+      const destination = user.role === "operator" ? "/operator" : user.role === "auditor" ? "/auditor" : "/";
+      navigate(destination);
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : "Đăng nhập không thành công";

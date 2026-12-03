@@ -6,6 +6,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { TransferPage } from './pages/TransferPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { OperatorPage } from './pages/OperatorPage';
+import { AuditorPage } from './pages/AuditorPage';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { Navbar } from './components/Navbar';
 import { api } from './services/api';
@@ -54,6 +55,9 @@ function App() {
             <Route path="/transactions" element={<HistoryPage />} />
             <Route element={<ProtectedRoute allowedRoles={['operator', 'admin']} />}>
               <Route path="/operator" element={<OperatorPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['auditor', 'admin']} />}>
+              <Route path="/auditor" element={<AuditorPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

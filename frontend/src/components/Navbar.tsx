@@ -26,6 +26,7 @@ export const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const canUseCustomerLinks = user?.role === 'customer' || user?.role === 'admin';
   const canManageAccounts = user?.role === 'operator' || user?.role === 'admin';
+  const canAudit = user?.role === 'auditor' || user?.role === 'admin';
   const linkClass = 'flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium hover:bg-slate-800';
 
   const handleLogout = () => {
@@ -42,7 +43,7 @@ export const Navbar: React.FC = () => {
             <span className="font-bold text-xl tracking-wide">DIGITAL BANK</span>
           </div>
 
-          {(canUseCustomerLinks || canManageAccounts) && (
+          {(canUseCustomerLinks || canManageAccounts || canAudit) && (
             <div className="order-last flex w-full flex-wrap gap-1 lg:order-none lg:w-auto">
               {canUseCustomerLinks && (
                 <>
@@ -60,6 +61,11 @@ export const Navbar: React.FC = () => {
               {canManageAccounts && (
                 <Link to="/operator" className={linkClass}>
                   <WalletCards aria-hidden="true" size={18} /> Quản lý tài khoản
+                </Link>
+              )}
+              {canAudit && (
+                <Link to="/auditor" className={linkClass}>
+                  <ClipboardList aria-hidden="true" size={18} /> Kiểm toán
                 </Link>
               )}
             </div>
