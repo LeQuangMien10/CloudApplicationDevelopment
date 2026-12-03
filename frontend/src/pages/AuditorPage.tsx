@@ -6,17 +6,42 @@ import {
 import { api, ApiError } from "../services/api";
 import { useAuthStore } from "../stores/useAuthStore";
 
-const auditActions = [
-  "auth_register", "auth_login_success", "auth_login_failed", "auth_login_locked",
-  "user_locked", "user_unlocked", "account_frozen", "account_unfrozen",
-  "transfer_completed", "transfer_failed", "reconciliation_run", "transaction_timed_out",
-] as const;
+const auditActions = new Map([
+  ["auth_register", { label: "Đăng ký tài khoản", color: "bg-sky-50 text-sky-800" }],
+  ["auth_login_success", { label: "Đăng nhập thành công", color: "bg-emerald-50 text-emerald-800" }],
+  ["auth_login_failed", { label: "Đăng nhập thất bại", color: "bg-amber-50 text-amber-800" }],
+  ["auth_login_locked", { label: "Khóa đăng nhập", color: "bg-rose-50 text-rose-800" }],
+  ["user_locked", { label: "Khóa người dùng", color: "bg-rose-50 text-rose-800" }],
+  ["user_unlocked", { label: "Mở khóa người dùng", color: "bg-blue-50 text-blue-800" }],
+  ["account_frozen", { label: "Khóa tài khoản", color: "bg-rose-50 text-rose-800" }],
+  ["account_unfrozen", { label: "Mở khóa tài khoản", color: "bg-blue-50 text-blue-800" }],
+  ["transfer_completed", { label: "Chuyển tiền thành công", color: "bg-emerald-50 text-emerald-800" }],
+  ["transfer_failed", { label: "Chuyển tiền thất bại", color: "bg-amber-50 text-amber-800" }],
+  ["reconciliation_run", { label: "Chạy đối soát", color: "bg-indigo-50 text-indigo-800" }],
+  ["transaction_timed_out", { label: "Giao dịch quá hạn", color: "bg-amber-50 text-amber-800" }],
+]);
+
+const actorRoleLabels = new Map([
+  ["customer", "Khách hàng"],
+  ["operator", "Giao dịch viên"],
+  ["auditor", "Kiểm toán viên"],
+  ["admin", "Quản trị viên"],
+  ["system", "Hệ thống"],
+]);
+
+const targetTypeLabels = new Map([
+  ["user", "Người dùng"],
+  ["account", "Tài khoản"],
+  ["transaction", "Giao dịch"],
+  ["fraud_flag", "Cảnh báo"],
+  ["reconciliation_report", "Báo cáo đối soát"],
+]);
 
 interface AuditLog {
   id: string;
   actorId: string | null;
   actorRole: string | null;
-  action: (typeof auditActions)[number];
+  action: string;
   targetType: "user" | "account" | "transaction" | "fraud_flag" | "reconciliation_report" | null;
   targetId: string | null;
   requestId: string;
@@ -107,9 +132,23 @@ function formatVnd(value: string | null) {
   return `${sign}${numberFormat.format(BigInt(whole))}${fraction ? `,${fraction}` : ""} ₫`;
 }
 
-function shortenId(id: string | null) {
-  if (!id) return "—";
-  return id.length > 12 ? `${id.slice(0, 12)}…` : id;
+function shortenId(id: string, limit: number) {
+  return id.length > limit ? `${id.slice(0, limit)}…` : id;
+}
+
+function formatAuditSummary(log: AuditLog) {
+  const { metadata } = log;
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return "—";
+
+  const summary: string[] = [];
+  const { amount, reason, email, accountNumber, status } = metadata;
+  const money = typeof amount === "string" || typeof amount === "number" ? String(amount).trim() : "";
+  if (/^-?\d+(?:\.\d{1,2})?$/.test(money)) summary.push(formatVnd(money));
+  if (typeof reason === "string" && reason.trim()) summary.push(`Lý do: ${reason.trim()}`);
+  if (typeof email === "string" && email.trim()) summary.push(`Email: ${email.trim()}`);
+  if (typeof accountNumber === "string" && accountNumber.trim()) summary.push(`STK: ${accountNumber.trim()}`);
+  if (status === "ok" || status === "mismatch") summary.push(`Kết quả: ${reportLabels[status]}`);
+  return summary.join(" · ") || "—";
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -280,6 +319,50 @@ function ActionBadge({ action }: { action: AuditLog["action"] }) {
   return <span className="inline-block max-w-full break-all rounded-lg bg-blue-50 px-2.5 py-1 font-mono text-xs text-blue-800">{action}</span>;
 }
 
+function LocalizedActionBadge({ action }: { action: string }) {
+  const { label, color } = auditActions.get(action) ?? { label: action, color: "bg-slate-100 text-slate-700" };
+  return <span className={`inline-block break-words rounded-lg px-2.5 py-1 text-xs font-semibold ${color}`}>{label}</span>;
+}
+
+function CompactRequestId({ requestId }: { requestId: string }) {
+  const [feedback, setFeedback] = useState<{ copied: boolean } | null>(null);
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  async function copyRequestId() {
+    try {
+      await navigator.clipboard.writeText(requestId);
+      setFeedback({ copied: true });
+    } catch {
+      setFeedback({ copied: false });
+    }
+  }
+
+  if (!requestId) return "—";
+
+  return (
+    <>
+      <div className="flex items-center gap-1 whitespace-nowrap">
+        <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs text-slate-700">{shortenId(requestId, 8)}</span>
+        <button
+          type="button"
+          aria-label={`Sao chép Request ID ${shortenId(requestId, 8)}`}
+          onClick={() => void copyRequestId()}
+          className="rounded-lg p-1.5 text-blue-700 hover:bg-blue-50"
+        >
+          {feedback?.copied ? <Check aria-hidden="true" size={15} /> : <Copy aria-hidden="true" size={15} />}
+        </button>
+      </div>
+      <p role="status" className="mt-1 text-xs text-slate-600">
+        {feedback && (feedback.copied ? "Đã chép" : "Không thể sao chép")}
+      </p>
+    </>
+  );
+}
+
 function AuditLogDetail({ log, onClose }: { log: AuditLog; onClose: () => void }) {
   const [copyFeedback, setCopyFeedback] = useState<{ copied: boolean } | null>(null);
   useEffect(() => {
@@ -369,16 +452,18 @@ function AuditLogsTab() {
             Hành động
             <select name="action" value={draft.action} onChange={(event) => changeFilter("action", event.target.value)} className={inputClass}>
               <option value="">Tất cả</option>
-              {auditActions.map((action) => <option key={action} value={action}>{action}</option>)}
+              {Array.from(auditActions, ([action, { label, color }]) => (
+                <option key={action} value={action} className={color}>{label}</option>
+              ))}
             </select>
           </label>
           <label className="text-sm font-medium text-slate-700">
             Request ID
-            <input name="requestId" value={draft.requestId} onChange={(event) => changeFilter("requestId", event.target.value)} maxLength={64} className={inputClass} />
+            <input name="requestId" value={draft.requestId} onChange={(event) => changeFilter("requestId", event.target.value)} maxLength={64} placeholder="Nhập Request ID..." className={inputClass} />
           </label>
           <label className="text-sm font-medium text-slate-700">
-            Actor ID (UUID)
-            <input name="actorId" value={draft.actorId} onChange={(event) => changeFilter("actorId", event.target.value)} className={inputClass} />
+            ID người thực hiện (UUID)
+            <input name="actorId" value={draft.actorId} onChange={(event) => changeFilter("actorId", event.target.value)} placeholder="Nhập UUID người thực hiện..." className={inputClass} />
           </label>
           {(["from", "to"] as const).map((key) => (
             <label key={key} className="text-sm font-medium text-slate-700">
@@ -402,21 +487,24 @@ function AuditLogsTab() {
         page={request.page}
         onPageChange={(page) => setRequest((current) => ({ ...current, page }))}
         caption="Nhật ký kiểm toán"
-        columns={["Thời gian", "Hành động", "Tác nhân", "Đối tượng", "Request ID", "Thao tác"]}
+        columns={["Thời gian", "Hành động", "Người thực hiện", "Đối tượng tác động", "Tóm tắt", "Request ID", "Thao tác"]}
         emptyMessage="Không tìm thấy nhật ký phù hợp."
         renderCells={(log) => (
           <>
             <td className={dateCellClass}>{formatDate(log.createdAt)}</td>
-            <td className={cellClass}><ActionBadge action={log.action} /></td>
+            <td className={cellClass}><LocalizedActionBadge action={log.action} /></td>
             <td className={cellClass}>
-              <span className="block font-medium">{log.actorRole ?? "—"}</span>
-              <span title={log.actorId ?? undefined} className="font-mono text-xs text-slate-600">{shortenId(log.actorId)}</span>
+              <span className="block font-medium">{log.actorRole === null ? "Hệ thống" : actorRoleLabels.get(log.actorRole) ?? log.actorRole}</span>
+              {log.actorId && <span className="font-mono text-xs text-slate-600">{shortenId(log.actorId, 12)}</span>}
             </td>
             <td className={cellClass}>
-              <span className="block font-medium">{log.targetType ?? "—"}</span>
-              <span title={log.targetId ?? undefined} className="font-mono text-xs text-slate-600">{shortenId(log.targetId)}</span>
+              <span className="block font-medium">{log.targetType === null ? "—" : targetTypeLabels.get(log.targetType) ?? log.targetType}</span>
+              {log.targetId && <span className="font-mono text-xs text-slate-600">{shortenId(log.targetId, 14)}</span>}
             </td>
-            <td className={`${cellClass} break-all font-mono text-xs text-slate-600`}>{log.requestId}</td>
+            <td className={`${cellClass} min-w-44 max-w-72 text-slate-700`}>
+              <p className="line-clamp-2 break-words">{formatAuditSummary(log)}</p>
+            </td>
+            <td className={cellClass}><CompactRequestId requestId={log.requestId} /></td>
             <td className={cellClass}><button type="button" className={detailButton} onClick={() => setSelected(log)}>Chi tiết</button></td>
           </>
         )}
