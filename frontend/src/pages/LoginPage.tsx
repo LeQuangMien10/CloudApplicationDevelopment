@@ -1,16 +1,42 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuthStore, type User } from "../stores/useAuthStore";
 import { api } from "../services/api";
-import { Landmark } from "lucide-react";
+import { Eye, EyeOff, Landmark } from "lucide-react";
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const { setToken, setUser, logout } = useAuthStore();
   const navigate = useNavigate();
+  const hidePasswordTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hidePasswordTimer.current !== null) {
+        window.clearTimeout(hidePasswordTimer.current);
+      }
+    };
+  }, []);
+
+  function togglePasswordVisibility() {
+    if (hidePasswordTimer.current !== null) {
+      window.clearTimeout(hidePasswordTimer.current);
+      hidePasswordTimer.current = null;
+    }
+
+    const visible = !showPassword;
+    setShowPassword(visible);
+    if (visible) {
+      hidePasswordTimer.current = window.setTimeout(() => {
+        hidePasswordTimer.current = null;
+        setShowPassword(false);
+      }, 3000);
+    }
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,16 +54,18 @@ export const LoginPage: React.FC = () => {
       setToken(accessToken);
 
       // 2. GET /api/auth/me
+      let user: User;
       try {
         const meRes = await api.get<User>("/auth/me");
-        setUser(meRes.data);
+        user = meRes.data;
+        setUser(user);
       } catch (err) {
         logout();
         setError(err instanceof Error ? err.message : "Không thể tải thông tin người dùng");
         return;
       }
 
-      navigate("/");
+      navigate(user.role === "operator" ? "/operator" : "/");
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : "Đăng nhập không thành công";
@@ -84,17 +112,28 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-1">
               Mật khẩu
             </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
+            <div className="relative">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-slate-300 py-2.5 pl-3.5 pr-12 focus:ring-2 focus:ring-blue-500 focus:outline-none [&::-ms-reveal]:hidden"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                onClick={togglePasswordVisibility}
+                className="absolute inset-y-1 right-1.5 grid w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+              </button>
+            </div>
           </div>
 
           <button

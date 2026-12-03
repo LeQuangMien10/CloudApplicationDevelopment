@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore, type UserRole } from '../stores/useAuthStore';
-import { Landmark, ArrowLeftRight, History, LayoutDashboard, LogOut, ShieldCheck, UserCheck, User, ClipboardList } from 'lucide-react';
+import { Landmark, ArrowLeftRight, History, LayoutDashboard, LogOut, ShieldCheck, UserCheck, User, ClipboardList, WalletCards } from 'lucide-react';
 
 const roleBadges = {
   customer: { label: 'Khách hàng', icon: User, color: 'bg-blue-500/20 text-blue-300 border-blue-500/40' },
@@ -24,6 +24,9 @@ function renderRoleBadge(role?: UserRole) {
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
+  const canUseCustomerLinks = user?.role === 'customer' || user?.role === 'admin';
+  const canManageAccounts = user?.role === 'operator' || user?.role === 'admin';
+  const linkClass = 'flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium hover:bg-slate-800';
 
   const handleLogout = () => {
     logout();
@@ -33,28 +36,39 @@ export const Navbar: React.FC = () => {
   return (
     <nav className="bg-slate-900 text-white shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
           <div className="flex items-center space-x-3">
             <Landmark className="h-8 w-8 text-blue-400" />
             <span className="font-bold text-xl tracking-wide">DIGITAL BANK</span>
           </div>
 
-          <div className="flex space-x-4">
-            <Link to="/" className="flex items-center gap-1.5 px-3 py-2 rounded-md hover:bg-slate-800 text-sm font-medium">
-              <LayoutDashboard size={18} /> Tổng quan
-            </Link>
-            <Link to="/transfer" className="flex items-center gap-1.5 px-3 py-2 rounded-md hover:bg-slate-800 text-sm font-medium">
-              <ArrowLeftRight size={18} /> Chuyển khoản
-            </Link>
-            <Link to="/transactions" className="flex items-center gap-1.5 px-3 py-2 rounded-md hover:bg-slate-800 text-sm font-medium">
-              <History size={18} /> Lịch sử
-            </Link>
-          </div>
+          {(canUseCustomerLinks || canManageAccounts) && (
+            <div className="order-last flex w-full flex-wrap gap-1 lg:order-none lg:w-auto">
+              {canUseCustomerLinks && (
+                <>
+                  <Link to="/" className={linkClass}>
+                    <LayoutDashboard aria-hidden="true" size={18} /> Tổng quan
+                  </Link>
+                  <Link to="/transfer" className={linkClass}>
+                    <ArrowLeftRight aria-hidden="true" size={18} /> Chuyển khoản
+                  </Link>
+                  <Link to="/transactions" className={linkClass}>
+                    <History aria-hidden="true" size={18} /> Lịch sử
+                  </Link>
+                </>
+              )}
+              {canManageAccounts && (
+                <Link to="/operator" className={linkClass}>
+                  <WalletCards aria-hidden="true" size={18} /> Quản lý tài khoản
+                </Link>
+              )}
+            </div>
+          )}
 
           {/* User info: Họ tên + Vai trò */}
           <div className="flex items-center space-x-3">
             <div className="flex items-center gap-2.5 bg-slate-800/80 px-3.5 py-1.5 rounded-xl border border-slate-700/60">
-              <span className="text-sm font-semibold text-slate-100">
+              <span className="max-w-32 truncate text-sm font-semibold text-slate-100 sm:max-w-40">
                 {user?.fullName || user?.email || '—'}
               </span>
               {renderRoleBadge(user?.role)}

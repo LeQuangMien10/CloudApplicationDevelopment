@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { TransferPage } from './pages/TransferPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { OperatorPage } from './pages/OperatorPage';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { Navbar } from './components/Navbar';
 import { api } from './services/api';
@@ -39,21 +40,23 @@ function App() {
 
         <Route element={<ProtectedRoute />}>
           <Route
-            path="/*"
             element={
               <div className="min-h-screen bg-slate-50">
                 <Navbar />
                 <main>
-                  <Routes>
-                    <Route path="/" element={<DashboardPage />} />
-                    <Route path="/transfer" element={<TransferPage />} />
-                    <Route path="/transactions" element={<HistoryPage />} />
-                    <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
+                  <Outlet />
                 </main>
               </div>
             }
-          />
+          >
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/transfer" element={<TransferPage />} />
+            <Route path="/transactions" element={<HistoryPage />} />
+            <Route element={<ProtectedRoute allowedRoles={['operator', 'admin']} />}>
+              <Route path="/operator" element={<OperatorPage />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
         </Route>
       </Routes>
     </BrowserRouter>
