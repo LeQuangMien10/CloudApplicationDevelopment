@@ -19,9 +19,9 @@ Các API mới đều **công khai** (không cần đăng nhập): `POST /api/au
 
 - Đăng ký 2 bước: `POST /api/auth/otp/request` (gửi mã 6 số qua SMS, hạn 5 phút) → `POST /api/auth/register` kèm `otpCode`.
 - DTO đăng ký mới (break contract cũ): `phone` bắt buộc, `otpCode` 6 số bắt buộc, `email` **tùy chọn** (chỉ lưu hồ sơ), `fullName` và `password` giữ nguyên quy tắc hiện có.
-- Bảng `otp_codes`: mã lưu bcrypt hash, dùng một lần, tối đa 5 lần nhập sai thì mã hết hiệu lực (`423 OTP_ATTEMPTS_EXCEEDED`), yêu cầu mã mới phải cách 60 giây.
+- Bảng `otp_codes`: mã lưu bcrypt hash, dùng một lần, tối đa 5 lần nhập sai thì mã hết hiệu lực (`423 OTP_ATTEMPTS_EXCEEDED` — lần nhập sau kể cả với mã đúng vẫn `423`), yêu cầu mã mới phải cách 60 giây.
 - Kênh SMS qua interface `SmsSender` đặt ở `src/common/sms/`: dev dùng `ConsoleSmsSender` in ra console; `OTP_SANDBOX=true` trả mã trong response; adapter provider thật là việc sau.
-- Throttle request OTP theo IP (`429 RATE_LIMITED`, env `RATE_LIMIT_OTP_PER_MIN`, tái dùng guard của F9) và theo SĐT (cooldown 60 giây).
+- Throttle request OTP theo IP (`429 RATE_LIMITED`, env `RATE_LIMIT_OTP_PER_MIN`, tái dùng guard của F9) và cooldown 60 giây theo SĐT (kiểm tra trong bảng `otp_codes`, không dùng bộ nhớ đếm của throttler để sống qua restart).
 - Migration: cột `users.phone` (chuẩn E.164 không dấu, ví dụ `84901234567`, unique), `email` bỏ NOT NULL, bảng `otp_codes`.
 - Seed: 3 khách mẫu có SĐT, staff không có SĐT.
 - Test: unit (chuẩn hóa SĐT, OtpService) + e2e (đăng ký 2 bước, sai mã, quá 5 lần, trùng SĐT, throttle).

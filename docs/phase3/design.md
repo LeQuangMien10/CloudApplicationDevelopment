@@ -37,7 +37,7 @@ Chọn A: dự án sở hữu cả frontend nên breaking change chấp nhận �
 { "expiresIn": 300 }
 ```
 
-Luồng: chuẩn hóa SĐT → SĐT đã có user thì `409` → vô hiệu hóa mã cũ chưa dùng của SĐT đó (`UPDATE otp_codes SET consumed_at = now()`) → sinh mã 6 số, bcrypt hash, INSERT → gửi qua `SmsSender`. `debugCode` **chỉ xuất hiện khi `OTP_SANDBOX=true`** (pattern test mode của Twilio Verify), không bao giờ trả ở môi trường thật.
+Luồng: chuẩn hóa SĐT → SĐT đã có user thì `409` → **cooldown 60 giây theo SĐT** (kiểm tra trong DB: dòng `otp_codes` mới nhất của SĐT đó có `created_at` trong 60 giây gần đây thì `429` kèm `retryAfter` — index `(phone, created_at DESC)` có sẵn; chọn kiểm DB thay vì bộ nhớ đếm của throttler để cooldown sống qua restart và dùng chung khi chạy nhiều backend) → vô hiệu hóa mã cũ chưa dùng của SĐT đó (`UPDATE otp_codes SET consumed_at = now()`) → sinh mã 6 số, bcrypt hash, INSERT → gửi qua `SmsSender`. `debugCode` **chỉ xuất hiện khi `OTP_SANDBOX=true`** (pattern test mode của Twilio Verify), không bao giờ trả ở môi trường thật.
 
 | HTTP | Code | Khi nào |
 |---|---|---|
@@ -56,9 +56,13 @@ Luồng: chuẩn hóa SĐT → SĐT đã có user thì `409` → vô hiệu hóa
 
 DTO: `fullName` giữ nguyên (`@MinLength(2) @MaxLength(100)`); `phone` validate `^(\+?84|0)\d{9}$`; `otpCode` `@Matches(/^\d{6}$/)` — "otpCode phải gồm 6 chữ số"; `email` `@IsOptional() @IsEmail() @MaxLength(255)` + `@Transform(toLowerTrim)` (tái dùng helper hiện có); `password` giữ nguyên (8–72 ký tự, có chữ và số). `email` không gửi thì response trả `"email": null`.
 
-Luồng trong **một DB transaction**: `SELECT ... FOR UPDATE` dòng otp theo SĐT → mã đã dùng, hết hạn hoặc sai thì tăng `attempts`, ghi audit `auth_otp_failed` (standalone), ném `400 OTP_INVALID` hoặc `423 OTP_ATTEMPTS_EXCEEDED` khi đủ 5 lần → mã đúng thì INSERT User + Account (số dư 0, tái dùng logic tạo tài khoản của đăng ký hiện tại) → `UPDATE otp_codes SET consumed_at = now()` → `AuditService.log(manager, ...)` action `auth_register` → commit.
+Luồng theo **cấu trúc hai pha** — tăng `attempts` trong transaction chính rồi ném lỗi sẽ bị rollback nuốt mất bộ đếm (mọi UPDATE trong transaction bị hủy khi throw), giới hạn 5 lần sai mất tác dụng:
 
-Ghi chú: so khớp bcrypt diễn ra **trong** transaction đang giữ `FOR UPDATE` — lệch với ghi chú "hash trước transaction" của `auth.service.ts` hiện tại, chấp nhận có chủ đích vì bộ đếm `attempts` phải kiểm tra và tăng dưới cùng một khóa (~100ms giữ khóa dòng otp, chấp nhận được ở quy mô này).
+- **Pha 1, trong DB transaction:** `SELECT ... FOR UPDATE` dòng otp mới nhất theo SĐT → so khớp mã bằng bcrypt trong transaction → mã hết lượt (`attempts` ≥ 5), hết hạn, đã dùng hoặc sai thì transaction **trả về kết quả** `{ ok: false, reason, otpId }` rồi commit (không UPDATE gì trong pha này). Mã đúng thì INSERT User + Account (số dư 0, tái dùng logic tạo tài khoản của đăng ký hiện tại) → `UPDATE otp_codes SET consumed_at = now()` → `AuditService.log(manager, ...)` action `auth_otp_verified` + `auth_register` → commit.
+- **Pha 2, sau khi transaction kết thúc:** luồng thất bại tăng `attempts` **NGOÀI transaction** (một lệnh `UPDATE otp_codes SET attempts = attempts + 1 RETURNING attempts`, tự commit) rồi ghi audit `auth_otp_failed` (standalone), ném `400 OTP_INVALID` hoặc `423 OTP_ATTEMPTS_EXCEEDED` khi attempts chạm 5. **Lần nhập thứ 6 kể cả với mã đúng vẫn `423`** — mã hết lượt là mã chết.
+- e2e ghim đúng lỗi này: sai 5 lần → lần thứ 6 gửi mã đúng vẫn `423` (`register-phone.e2e-spec.ts` trong PR code F11).
+
+Ghi chú: so khớp bcrypt diễn ra **trong** transaction đang giữ `FOR UPDATE` — lệch với ghi chú "hash trước transaction" của `auth.service.ts` hiện tại, chấp nhận có chủ đích vì kết quả so khớp phải đọc dưới cùng một khóa với `consumed_at`/`attempts` (~100ms giữ khóa dòng otp, chấp nhận được ở quy mô này); riêng việc **tăng `attempts`** nằm ngoài transaction (pha 2).
 
 | HTTP | Code | Khi nào |
 |---|---|---|
@@ -127,6 +131,7 @@ ALTER TABLE users DROP COLUMN phone;
 - Entity `OtpCode` mới đăng ký vào `backend/src/database/entities.ts`; `User` thêm `phone` nullable. Bắt buộc `typeorm migration:generate --dryrun` báo 0 diff (quy ước CLAUDE.md).
 - Cột `email` vẫn giữ unique constraint — PostgreSQL cho phép nhiều dòng NULL.
 - `login_attempts` của F9 **không đổi schema** trong phase 3: cột `email_norm` giữ nguyên tên, ý nghĩa mở rộng thành "identifier đã chuẩn hóa (email hoặc SĐT)" — ghi chú ở `database.md` khi làm.
+- `email` thành nullable thì các chỗ đang khai báo `email: string` phải đổi theo `email: string | null`, liệt kê để không lọt: `User.email` (`user.entity.ts`), `RequestUser.email` (`jwt.strategy.ts`), response của `admin-users.controller.ts` (TypeScript không lỗi nhưng JSON có thể `null` — admin list hiển thị), `useAuthStore` ở frontend (TV4; F11 thuần khách không email chưa đăng nhập được nên `/me` chưa trả null email — vỡ thật khi F12 mở đăng nhập bằng SĐT).
 
 ## 5. Tham số OTP và biến môi trường
 
@@ -137,7 +142,7 @@ ALTER TABLE users DROP COLUMN phone;
 | Hạn dùng | 5 phút (`expiresIn: 300`) | hằng `OTP_TTL_MINUTES = 5` |
 | Dùng một lần | `consumed_at` set trong cùng transaction tạo user | logic |
 | Nhập sai tối đa | 5 lần → mã vô hiệu, `423 OTP_ATTEMPTS_EXCEEDED` | hằng `OTP_MAX_ATTEMPTS = 5` |
-| Cooldown yêu cầu lại | 60 giây theo SĐT → `429 RATE_LIMITED` | throttler track `otp-phone` (ttl 60s, limit 1), tái dùng pattern `RateLimitedGuard` của F9 — guard phải override `getTracker` key theo SĐT **đã chuẩn hóa**, không theo body thô (`0901234567` và `+84901234567` phải là một key) |
+| Cooldown yêu cầu lại | 60 giây theo SĐT → `429 RATE_LIMITED` | kiểm tra **trong DB**: dòng `otp_codes` mới nhất của SĐT (đã chuẩn hóa — `0901234567` và `+84901234567` là một key) có `created_at` trong 60 giây thì `429` kèm `retryAfter`. Không dùng bộ nhớ đếm của throttler cho cooldown: sống qua restart, chạy nhiều backend dùng chung, và guard không phải đọc body thô trước ValidationPipe |
 | Throttle theo IP | `RATE_LIMIT_OTP_PER_MIN` (mặc định 5/phút) → `429` | throttler track `otp-ip`, đọc env lúc request như F9 |
 
 Ngưỡng nghiệp vụ là hằng số trong code như cách F9 làm (`LOCKOUT_THRESHOLD`); chỉ ngưỡng throttle là env. Env mới thêm vào `.env.example` ở gốc repo (file dùng chung cho docker-compose và backend):
@@ -194,6 +199,8 @@ sequenceDiagram
     alt SĐT đã có user
         OS-->>C: 409 { code: "PHONE_ALREADY_EXISTS" }
     else SĐT mới
+        OS->>DB: otp_codes mới nhất của SĐT<br/>có created_at trong 60 giây?
+        OS-->>C: còn cooldown → 429 RATE_LIMITED kèm retryAfter
         OS->>DB: UPDATE otp_codes SET consumed_at = now()<br/>(vô hiệu mã cũ)
         OS->>DB: INSERT otp_codes (code_hash bcrypt, expires_at +5 phút)
         OS->>SS: sendSms(phone, "Ma OTP: 123456")
@@ -202,14 +209,17 @@ sequenceDiagram
     deactivate OS
     C->>AC: POST /api/auth/register { fullName, phone, otpCode, password }
     AC->>+AS: register(dto)
-    AS->>DB: BEGIN; SELECT otp FOR UPDATE
-    alt mã sai / hết hạn / đã dùng
-        AS->>DB: UPDATE attempts = attempts + 1; COMMIT
-        AS-->>C: 400 OTP_INVALID (đủ 5 lần: 423)
+    AS->>DB: BEGIN; SELECT otp FOR UPDATE; so khớp bcrypt
+    alt mã hết lượt / hết hạn / đã dùng / sai
+        AS->>AS: outcome { ok: false, reason, otpId }
+        AS->>DB: COMMIT (trống — không UPDATE gì trong transaction)
+        AS->>DB: UPDATE attempts = attempts + 1 NGOÀI transaction
+        AS->>DB: audit auth_otp_failed (standalone)
+        AS-->>C: 400 OTP_INVALID (attempts chạm 5: 423;<br/>lần 6 gửi mã đúng vẫn 423)
     else mã đúng
         AS->>DB: INSERT users + accounts (số dư 0)
         AS->>DB: UPDATE otp_codes SET consumed_at = now()
-        AS->>DB: INSERT audit_logs auth_register
+        AS->>DB: INSERT audit_logs auth_otp_verified + auth_register
         AS->>DB: COMMIT
         AS-->>C: 201 { id, fullName, phone, email, accountNumber }
     end
