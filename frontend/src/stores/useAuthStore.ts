@@ -1,10 +1,12 @@
 import { create } from 'zustand';
 
+export type UserRole = 'customer' | 'operator' | 'auditor' | 'admin';
+
 export interface User {
   id: string;
-  fullName?: string;
   email: string;
-  role: 'CUSTOMER' | 'TELLER' | 'ADMIN';
+  fullName: string;
+  role: UserRole;
   accountNumber?: string;
 }
 
@@ -18,11 +20,12 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>((set) => ({
   token: localStorage.getItem('accessToken'),
-  user: localStorage.getItem('userInfo') ? JSON.parse(localStorage.getItem('userInfo')!) : null,
+  user: null,
 
   setToken: (token: string) => {
     localStorage.setItem('accessToken', token);
-    set({ token });
+    localStorage.removeItem('userInfo');
+    set({ token, user: null });
   },
 
   setUser: (user: User) => {

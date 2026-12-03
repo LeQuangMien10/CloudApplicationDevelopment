@@ -43,13 +43,17 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiErrorResponse>) => {
-    const isLoginRequest = error.config?.url?.includes('/auth/login');
+    const requestUrl = error.config?.url;
+    const isLoginRequest = requestUrl === '/auth/login';
     const errorCode = error.response?.data?.code;
 
     // Xử lý khi token hết hạn hoặc tài khoản bị khóa (401 USER_LOCKED)
     if (error.response?.status === 401 && !isLoginRequest) {
-      useAuthStore.getState().logout();
-      window.location.href = '/login';
+      // App và LoginPage tự xử lý lỗi hồ sơ để giữ thông báo trên form đăng nhập.
+      if (requestUrl !== '/auth/me') {
+        useAuthStore.getState().logout();
+        window.location.href = '/login';
+      }
       return Promise.reject(new Error(errorCode === 'USER_LOCKED' ? 'Tài khoản của bạn đã bị khóa' : 'Phiên đăng nhập đã hết hạn'));
     }
 

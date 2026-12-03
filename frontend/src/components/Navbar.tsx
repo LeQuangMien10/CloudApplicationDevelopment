@@ -1,7 +1,25 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuthStore } from '../stores/useAuthStore';
-import { Landmark, ArrowLeftRight, History, LayoutDashboard, LogOut, ShieldCheck, UserCheck, User } from 'lucide-react';
+import { useAuthStore, type UserRole } from '../stores/useAuthStore';
+import { Landmark, ArrowLeftRight, History, LayoutDashboard, LogOut, ShieldCheck, UserCheck, User, ClipboardList } from 'lucide-react';
+
+const roleBadges = {
+  customer: { label: 'Khách hàng', icon: User, color: 'bg-blue-500/20 text-blue-300 border-blue-500/40' },
+  operator: { label: 'Giao dịch viên', icon: UserCheck, color: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+  auditor: { label: 'Kiểm toán viên', icon: ClipboardList, color: 'bg-violet-500/20 text-violet-300 border-violet-500/40' },
+  admin: { label: 'Quản trị viên', icon: ShieldCheck, color: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
+} satisfies Record<UserRole, { label: string; icon: typeof User; color: string }>;
+
+function renderRoleBadge(role?: UserRole) {
+  if (!role) return null;
+
+  const { label, icon: Icon, color } = roleBadges[role];
+  return (
+    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${color}`}>
+      <Icon size={13} /> {label}
+    </span>
+  );
+}
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuthStore();
@@ -10,30 +28,6 @@ export const Navbar: React.FC = () => {
   const handleLogout = () => {
     logout();
     navigate('/login');
-  };
-
-  // Hàm render badge màu riêng theo từng vai trò
-  const renderRoleBadge = (role?: string) => {
-    const r = role?.toUpperCase();
-    if (r === 'ADMIN') {
-      return (
-        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">
-          <ShieldCheck size={13} /> Quản trị viên
-        </span>
-      );
-    }
-    if (r === 'TELLER' || r === 'OPERATOR') {
-      return (
-        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
-          <UserCheck size={13} /> Giao dịch viên
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40">
-        <User size={13} /> Khách hàng
-      </span>
-    );
   };
 
   return (
@@ -61,7 +55,7 @@ export const Navbar: React.FC = () => {
           <div className="flex items-center space-x-3">
             <div className="flex items-center gap-2.5 bg-slate-800/80 px-3.5 py-1.5 rounded-xl border border-slate-700/60">
               <span className="text-sm font-semibold text-slate-100">
-                {user?.fullName || 'Nguyễn Văn An'}
+                {user?.fullName || user?.email || '—'}
               </span>
               {renderRoleBadge(user?.role)}
             </div>

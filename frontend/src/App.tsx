@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -6,8 +7,30 @@ import { TransferPage } from './pages/TransferPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { Navbar } from './components/Navbar';
+import { api } from './services/api';
+import { useAuthStore, type User } from './stores/useAuthStore';
 
 function App() {
+  useEffect(() => {
+    // LoginPage tải hồ sơ cho phiên mới. Ở đây chỉ khôi phục phiên khi mở app.
+    const { token, setUser, logout } = useAuthStore.getState();
+    if (!token) return;
+
+    const controller = new AbortController();
+    const isCurrentSession = () =>
+      !controller.signal.aborted && useAuthStore.getState().token === token;
+
+    void api.get<User>('/auth/me', { signal: controller.signal })
+      .then(({ data }) => {
+        if (isCurrentSession()) setUser(data);
+      })
+      .catch(() => {
+        if (isCurrentSession()) logout();
+      });
+
+    return () => controller.abort();
+  }, []);
+
   return (
     <BrowserRouter>
       <Routes>

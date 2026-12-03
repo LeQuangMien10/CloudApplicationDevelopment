@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { useAuthStore } from "../stores/useAuthStore";
+import { useAuthStore, type User } from "../stores/useAuthStore";
 import { api } from "../services/api";
 import { Landmark } from "lucide-react";
 
@@ -9,7 +9,7 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const { setToken, setUser } = useAuthStore();
+  const { setToken, setUser, logout } = useAuthStore();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -19,7 +19,7 @@ export const LoginPage: React.FC = () => {
 
     try {
       // 1. POST /api/auth/login
-      const loginRes = await api.post("/auth/login", { email, password });
+      const loginRes = await api.post<{ accessToken: string }>("/auth/login", { email, password });
       const accessToken = loginRes.data.accessToken;
 
       if (!accessToken) {
@@ -27,12 +27,14 @@ export const LoginPage: React.FC = () => {
       }
       setToken(accessToken);
 
-      // 2. GET /api/auth/me (TV2 đã hoàn thành)
+      // 2. GET /api/auth/me
       try {
-        const meRes = await api.get("/auth/me");
+        const meRes = await api.get<User>("/auth/me");
         setUser(meRes.data);
-      } catch {
-        setUser({ id: "me", email, role: "CUSTOMER" });
+      } catch (err) {
+        logout();
+        setError(err instanceof Error ? err.message : "Không thể tải thông tin người dùng");
+        return;
       }
 
       navigate("/");
