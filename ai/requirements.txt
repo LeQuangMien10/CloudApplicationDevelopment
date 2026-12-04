@@ -1,0 +1,9 @@
+# Thư viện chạy dịch vụ và huấn luyện, phiên bản cố định (docs/phase2/ai.md mục 11)
+fastapi==0.115.12
+uvicorn==0.34.2
+pydantic==2.11.4
+numpy==2.2.5
+scikit-learn==1.6.1
+joblib==1.4.2
+# zoneinfo trên Windows cần dữ liệu múi giờ
+tzdata==2025.2
