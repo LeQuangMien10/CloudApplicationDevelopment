@@ -82,6 +82,7 @@ Auditor chỉ đọc, không có API ghi nào.
 | `NEW_PAYEE_LARGE` | Người nhận lần đầu và số tiền lớn |
 | `DRAIN_ACCOUNT` | Chuyển đi hơn 90% số dư |
 
+- Điều kiện chính xác, ngưỡng mặc định, `score` của từng luật và mã `ML_ANOMALY` xem [ai.md](ai.md) mục 4, 5.
 - Bảng `fraud_flags`: `id`, `transaction_id`, `rule_code`, `score`, `status` (`open`, `confirmed`, `dismissed`), `reviewed_by`, `reviewed_at`, `note`, `created_at`.
 - API cho operator:
   - `GET /api/operator/fraud-flags?status=&page=&limit=`
