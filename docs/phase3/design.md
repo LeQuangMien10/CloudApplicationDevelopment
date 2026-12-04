@@ -56,13 +56,14 @@ Luồng: chuẩn hóa SĐT → SĐT đã có user thì `409` → **cooldown 60 g
 
 DTO: `fullName` giữ nguyên (`@MinLength(2) @MaxLength(100)`); `phone` validate `^(\+?84|0)\d{9}$`; `otpCode` `@Matches(/^\d{6}$/)` — "otpCode phải gồm 6 chữ số"; `email` `@IsOptional() @IsEmail() @MaxLength(255)` + `@Transform(toLowerTrim)` (tái dùng helper hiện có); `password` giữ nguyên (8–72 ký tự, có chữ và số). `email` không gửi thì response trả `"email": null`.
 
-Luồng theo **cấu trúc hai pha** — tăng `attempts` trong transaction chính rồi ném lỗi sẽ bị rollback nuốt mất bộ đếm (mọi UPDATE trong transaction bị hủy khi throw), giới hạn 5 lần sai mất tác dụng:
+Luồng theo **cấu trúc hai pha**: lỗi chỉ được ném **sau khi** transaction đã commit. Ném lỗi bên trong transaction thì PostgreSQL rollback cả lệnh tăng `attempts`, giới hạn 5 lần sai mất tác dụng. Tăng `attempts` cũng phải nằm **trong** transaction, khi vẫn giữ khóa dòng otp; tăng sau khi đã nhả khóa thì mở ra race ở mục 9.
 
-- **Pha 1, trong DB transaction:** `SELECT ... FOR UPDATE` dòng otp mới nhất theo SĐT → so khớp mã bằng bcrypt trong transaction → mã hết lượt (`attempts` ≥ 5), hết hạn, đã dùng hoặc sai thì transaction **trả về kết quả** `{ ok: false, reason, otpId }` rồi commit (không UPDATE gì trong pha này). Mã đúng thì INSERT User + Account (số dư 0, tái dùng logic tạo tài khoản của đăng ký hiện tại) → `UPDATE otp_codes SET consumed_at = now()` → `AuditService.log(manager, ...)` action `auth_otp_verified` + `auth_register` → commit.
-- **Pha 2, sau khi transaction kết thúc:** luồng thất bại tăng `attempts` **NGOÀI transaction** (một lệnh `UPDATE otp_codes SET attempts = attempts + 1 RETURNING attempts`, tự commit) rồi ghi audit `auth_otp_failed` (standalone), ném `400 OTP_INVALID` hoặc `423 OTP_ATTEMPTS_EXCEEDED` khi attempts chạm 5. **Lần nhập thứ 6 kể cả với mã đúng vẫn `423`** — mã hết lượt là mã chết.
+- **Pha 1, trong DB transaction:** `SELECT ... FOR UPDATE` dòng otp mới nhất theo SĐT → mã hết lượt (`attempts` ≥ 5) thì trả `{ ok: false, reason: 'max_attempts' }` ngay, không so khớp bcrypt → so khớp mã bằng bcrypt → hết hạn, đã dùng hoặc sai thì `UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts` **bằng `manager` của transaction**, rồi transaction **trả về kết quả** `{ ok: false, reason, attempts }` và commit bình thường, không ném lỗi. Mã đúng thì INSERT User + Account (số dư 0, tái dùng logic tạo tài khoản của đăng ký hiện tại) → `UPDATE otp_codes SET consumed_at = now()` → `AuditService.log(manager, ...)` action `auth_otp_verified` + `auth_register` → commit.
+- **Pha 2, sau khi transaction đã commit:** luồng thất bại ghi audit `auth_otp_failed` (standalone) rồi ném `400 OTP_INVALID`, hoặc `423 OTP_ATTEMPTS_EXCEEDED` khi `attempts` trả về đã chạm 5. **Lần nhập thứ 6 kể cả với mã đúng vẫn `423`**: mã hết lượt là mã chết.
 - e2e ghim đúng lỗi này: sai 5 lần → lần thứ 6 gửi mã đúng vẫn `423` (`register-phone.e2e-spec.ts` trong PR code F11).
+- e2e thứ hai ghim race: gửi song song 10 request đăng ký với 10 mã sai khác nhau cho cùng một SĐT. Kết quả: đúng 4 response `400 OTP_INVALID`, 6 response `423 OTP_ATTEMPTS_EXCEEDED` (lần sai thứ 5 và 5 request đến sau khi mã đã hết lượt), và `otp_codes.attempts` của dòng đó bằng 5. Nếu tăng `attempts` sau khi nhả khóa, các request xếp hàng sau đều đọc thấy `attempts` cũ và số lần được so khớp vượt quá 5.
 
-Ghi chú: so khớp bcrypt diễn ra **trong** transaction đang giữ `FOR UPDATE` — lệch với ghi chú "hash trước transaction" của `auth.service.ts` hiện tại, chấp nhận có chủ đích vì kết quả so khớp phải đọc dưới cùng một khóa với `consumed_at`/`attempts` (~100ms giữ khóa dòng otp, chấp nhận được ở quy mô này); riêng việc **tăng `attempts`** nằm ngoài transaction (pha 2).
+Ghi chú: so khớp bcrypt diễn ra **trong** transaction đang giữ `FOR UPDATE`, lệch với ghi chú "hash trước transaction" của `auth.service.ts` hiện tại. Chấp nhận có chủ đích vì kết quả so khớp, `consumed_at` và việc tăng `attempts` phải cùng nằm dưới một khóa (khoảng 100 ms giữ khóa dòng otp, chấp nhận được ở quy mô này).
 
 | HTTP | Code | Khi nào |
 |---|---|---|
@@ -211,9 +212,8 @@ sequenceDiagram
     AC->>+AS: register(dto)
     AS->>DB: BEGIN; SELECT otp FOR UPDATE; so khớp bcrypt
     alt mã hết lượt / hết hạn / đã dùng / sai
-        AS->>AS: outcome { ok: false, reason, otpId }
-        AS->>DB: COMMIT (trống — không UPDATE gì trong transaction)
-        AS->>DB: UPDATE attempts = attempts + 1 NGOÀI transaction
+        AS->>DB: UPDATE attempts = attempts + 1 (vẫn giữ khóa, trừ khi đã hết lượt)
+        AS->>DB: COMMIT, trả outcome { ok: false, reason, attempts }
         AS->>DB: audit auth_otp_failed (standalone)
         AS-->>C: 400 OTP_INVALID (attempts chạm 5: 423;<br/>lần 6 gửi mã đúng vẫn 423)
     else mã đúng
@@ -283,7 +283,7 @@ sequenceDiagram
 | Brute-force OTP | 6 số, bcrypt hash, 5 lần sai/mã, hạn 5 phút, cooldown 60s, throttle IP | Dò qua nhiều mã khác nhau còn khả thi nếu không throttle theo SĐT toàn cục |
 | SMS pumping (lợi dụng request OTP công khai để tốn tiền SMS) | Throttle IP, cooldown theo SĐT, sandbox mặc định tắt | Khi bật provider thật phải có cap chi phí; đây là lý do để provider thật ngoài phase này |
 | Enumeration SĐT | `409 PHONE_ALREADY_EXISTS` lộ SĐT nào đã đăng ký — chấp nhận vì khớp pattern `EMAIL_ALREADY_EXISTS` hiện có | Phương án silent-drop (trả 200 như gửi thật) ghi ở phần việc sau nếu nhóm muốn |
-| Verify đồng thời 2 request (TOCTOU) | `SELECT ... FOR UPDATE` dòng otp trong transaction; race tạo user chặn bằng unique `users_phone_key` | — |
+| Verify đồng thời nhiều request (TOCTOU) | `SELECT ... FOR UPDATE` dòng otp trong transaction; kiểm tra, so khớp và tăng `attempts` cùng dưới một khóa nên request song song không vượt quá 5 lần so khớp; race tạo user chặn bằng unique `users_phone_key` | |
 | Timing attack khi đăng nhập | Giữ pattern `DUMMY_HASH` cho cả đường email và đường SĐT | — |
 
 ## 10. Test
@@ -297,7 +297,7 @@ Unit (pattern `auth.service.spec.ts`: `vi.mock('bcrypt')`, inject constructor th
 e2e (pattern hiện có: `Test.createTestingModule` + `setupApp` + supertest vào `/api/...`):
 
 - `backend/test/otp-request.e2e-spec.ts`: `200` có `debugCode`; gọi lại trong 60 giây → `429` (cooldown); vượt ngưỡng IP → `429`; SĐT đã đăng ký → `409`; format sai → `400`.
-- `backend/test/register-phone.e2e-spec.ts`: đăng ký đủ 2 bước → `201` có `phone`, `accountNumber`; không gửi email → `201` và `/me` trả `email: null`; sai `otpCode` → `400 OTP_INVALID`; sai 5 lần → `423`; mã hết hạn (UPDATE `expires_at` về quá khứ bằng owner data source như cách F9 làm trong `login-lockout.e2e-spec.ts`); SĐT trùng → `409`.
+- `backend/test/register-phone.e2e-spec.ts`: đăng ký đủ 2 bước → `201` có `phone`, `accountNumber`; không gửi email → `201` và `/me` trả `email: null`; sai `otpCode` → `400 OTP_INVALID`; sai 5 lần → `423`; 10 request sai song song → đúng 4 lần `400`, 6 lần `423`, `attempts = 5` (mục 3); mã hết hạn (UPDATE `expires_at` về quá khứ bằng owner data source như cách F9 làm trong `login-lockout.e2e-spec.ts`); SĐT trùng → `409`.
 - `backend/test/login-identifier.e2e-spec.ts`: đăng nhập bằng SĐT khách → `200`; bằng email staff → `200`; sai → `401` message mới; sai 5 lần theo SĐT → đúng mật khẩu vẫn `423`; `429` theo IP.
 - **Sửa e2e cũ vì hai break contract của phase này** (rà bằng `grep -rl 'auth/register\|auth/login' backend/test`):
   - Đổi DTO đăng ký ảnh hưởng 6 file gọi `/api/auth/register`: `app`, `audit`, `roles` (gọi trực tiếp), `login-lockout` (helper `register` của F9), `operator-accounts` và `operator-account-lookup` (helper `registerCustomer` viết inline) — tách helper dùng chung `backend/test/support/register-customer.ts` theo luồng SĐT + `debugCode` mới. Các file còn lại (`transfer`, `accounts`, `accounts-lookup`, `rollback`, `deadlock`, `outbox-worker`, `reconciliation`, `stuck-transactions`) dùng user seed, không gọi register, không vỡ.
