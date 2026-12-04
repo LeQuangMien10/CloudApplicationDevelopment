@@ -72,7 +72,7 @@ Khung nét đứt là thành phần dự kiến.
 | ③ | Web client | Giao diện cho 4 vai trò. Gọi API cùng tên miền nên không cần CORS | Có. Màn hình Operator, Auditor: tuần 8 |
 | ④ | Ứng dụng API | Toàn bộ nghiệp vụ, chia module theo capability. Không giữ trạng thái giữa các request | Có |
 | ⑤ | Database giao dịch | Nguồn dữ liệu duy nhất, đảm bảo ACID. Kiêm hàng đợi sự kiện (bảng outbox), không dùng message broker riêng | Có |
-| ⑥ | Worker | Process riêng, cùng codebase với API, không mở HTTP. Lấy sự kiện từ outbox, chạy việc định kỳ | Có: vòng xử lý outbox. Chưa có handler (luật bất thường, tuần 8). Đối soát, quét giao dịch treo đã có, tạm chạy bằng script cho tới khi gắn lịch vào worker |
+| ⑥ | Worker | Process riêng, cùng codebase với API, không mở HTTP. Lấy sự kiện từ outbox, chạy việc định kỳ | Có: vòng xử lý outbox, handler luật bất thường (F6), đối soát mỗi ngày và quét giao dịch treo mỗi 5 phút (F7). Chưa gọi dịch vụ chấm điểm |
 | ⑦ | Dịch vụ chấm điểm rủi ro | Chấm điểm giao dịch bằng mô hình học máy, chỉ để gắn cờ | Dự kiến tuần 11 |
 | ⑧ | Dịch vụ email | Gửi cảnh báo giao dịch bị gắn cờ tới Operator, Auditor, Admin | Dự kiến, chờ phân công |
 | ⑨ | Kho backup | Lưu bản sao database ở ngoài máy chủ | Dự kiến tuần 9 |
@@ -93,7 +93,7 @@ Vì sao không tách microservice: chuyển tiền phải trừ, cộng và ghi 
 | `outbox` | Ghi sự kiện trong transaction của nghiệp vụ | `outbox_events` | TV3 | Có |
 | `reconciliation` | Đối soát số dư với sổ cái, quét giao dịch treo | `reconciliation_reports` | TV1 | Có |
 | `worker` | Process nền: lấy sự kiện từ outbox, gọi handler đã đăng ký qua `OutboxHandlerRegistry`, mỗi sự kiện một transaction, thử lại có backoff | `outbox_events` | TV3 | Có. Handler đầu tiên ở F6 |
-| `fraud` | Luật bất thường, API để Operator xử lý cảnh báo | `fraud_flags` | TV3 | Dự kiến tuần 8 |
+| `fraud` | Luật bất thường chạy trong worker (`FraudWorkerModule`), API để Operator xử lý cảnh báo | `fraud_flags` | TV3 | Có phần luật trong worker. API cho Operator dự kiến tuần 8 |
 | `health` | Kiểm tra ứng dụng và kết nối database | | TV5 | Có |
 | `common`, `database` | Định dạng lỗi, `requestId`, migration, seed | | TV1 | Có |
 
@@ -266,7 +266,7 @@ flowchart LR
 | Hệ thống | Kiểu tích hợp | Giao thức | Đồng bộ | Bảo mật | Giám sát | Khi lỗi | Tình trạng |
 |---|---|---|---|---|---|---|---|
 | Web client | API | REST, JSON, HTTPS | Đồng bộ | Token Bearer, HTTPS | Health check, log có `requestId` | Trả lỗi theo định dạng chung, client hiển thị | Có |
-| Worker với database | Hàng đợi trong database (outbox) | SQL. Poll sự kiện `pending` có `available_at <= now()`, lấy bằng `FOR UPDATE SKIP LOCKED` | Bất đồng bộ | Dùng user của ứng dụng (`bank_app`, role `banking_app`): không sửa, xóa được sổ cái, audit log, báo cáo đối soát; không có `DELETE` trên outbox | Số sự kiện `pending`, `failed`, và tuổi của sự kiện `pending` lâu nhất để biết worker chậm hay đã chết | Thử lại có backoff, quá số lần thì `failed`. Worker chết giữa chừng thì khóa được nhả, sự kiện vẫn `pending`. Xử lý lại không tạo cảnh báo trùng | Có. Chưa có handler, sự kiện `TRANSFER_COMPLETED` chờ tới F6 |
+| Worker với database | Hàng đợi trong database (outbox) | SQL. Poll sự kiện `pending` có `available_at <= now()`, lấy bằng `FOR UPDATE SKIP LOCKED` | Bất đồng bộ | Dùng user của ứng dụng (`bank_app`, role `banking_app`): không sửa, xóa được sổ cái, audit log, báo cáo đối soát; không có `DELETE` trên outbox | Số sự kiện `pending`, `failed`, và tuổi của sự kiện `pending` lâu nhất để biết worker chậm hay đã chết | Thử lại có backoff, quá số lần thì `failed`. Worker chết giữa chừng thì khóa được nhả, sự kiện vẫn `pending`. Xử lý lại không tạo cảnh báo trùng | Có. Handler `TRANSFER_COMPLETED` của F6 ghi `fraud_flags` |
 | Dịch vụ chấm điểm | API nội bộ | HTTP, JSON trong mạng nội bộ | Worker gọi đồng bộ, có timeout | Không mở ra Internet | Tỷ lệ lỗi, latency | Chỉ dùng luật cố định, không chặn chuyển tiền | Dự kiến tuần 11 |
 | Nhà cung cấp email | Gửi thư | SMTP, TLS | Bất đồng bộ | Thông tin đăng nhập SMTP để ngoài repo | Số thư gửi lỗi | Cảnh báo vẫn trong database, thử lại sau | Dự kiến |
 | Nhà cấp chứng chỉ | Cấp, gia hạn chứng chỉ | ACME | Bất đồng bộ, tự động | | Log của reverse proxy | Chứng chỉ cũ còn hạn 90 ngày, đủ thời gian xử lý | Có |
@@ -282,7 +282,7 @@ flowchart LR
 | Đăng nhập, xem số dư, lịch sử | Đồng bộ | Người dùng cần kết quả ngay |
 | Chuyển tiền: khóa, trừ, cộng, sổ cái, idempotency, audit, sự kiện | Đồng bộ, **một DB transaction** | Phải nhất quán mạnh |
 | Lưu giao dịch `failed` | Đồng bộ, transaction riêng sau rollback và sau khi trả connection | Giữ lại lý do lỗi mà không ảnh hưởng rollback. Lưu lỗi thì chỉ ghi log, client vẫn nhận `422` |
-| Phát hiện bất thường | Bất đồng bộ qua outbox. Xử lý lại không tạo cảnh báo trùng nhờ unique `(transaction_id, rule_code)` trên `fraud_flags` kèm `ON CONFLICT DO NOTHING` (dự kiến tuần 8) | Không làm chậm chuyển tiền, không mất sự kiện khi crash ([ADR 007](../adr/007-outbox-postgresql.md)) |
+| Phát hiện bất thường | Bất đồng bộ qua outbox. Xử lý lại không tạo cảnh báo trùng nhờ unique `(transaction_id, rule_code)` trên `fraud_flags` kèm `ON CONFLICT DO NOTHING` | Không làm chậm chuyển tiền, không mất sự kiện khi crash ([ADR 007](../adr/007-outbox-postgresql.md)) |
 | Chấm điểm rủi ro | Bất đồng bộ với chuyển tiền. Worker gọi đồng bộ, có timeout | Chỉ gắn cờ, không chặn chuyển tiền |
 | Đối soát | Bất đồng bộ, worker chạy mỗi ngày. Admin chạy tay qua `POST /api/reconciliation/run` thì đồng bộ trong request | Việc nặng, không cần ngay. Đọc trên snapshot `REPEATABLE READ`, không khóa bảng, nên chạy song song với chuyển tiền vẫn an toàn |
 | Quét giao dịch treo | Bất đồng bộ, worker chạy mỗi 5 phút | Xử lý tình huống service chết giữa chừng. Hiện chuyển tiền ghi thẳng `completed` nên đây là lớp phòng thủ: chưa có sổ cái thì chuyển `failed`, đã có thì báo kiểm tra tay |

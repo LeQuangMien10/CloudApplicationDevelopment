@@ -9,8 +9,8 @@
 | | API tra cứu tài khoản cho Operator | TV2 | 8 | Issue #11 |
 | | Nạp tiền mô phỏng | Cần chốt | 8 | Chưa làm |
 | | Job quét giao dịch treo | TV1 | 8 | Xong (#15). Worker chạy mỗi 5 phút (`feat/scheduled-jobs`) |
-| F5 | Outbox và worker | TV3 | 8 | Bảng outbox và ghi sự kiện xong (#14). Worker đang review (`feat/worker`). Còn service worker trong docker compose (TV5 hỗ trợ) |
-| F6 | Luật phát hiện bất thường | TV3 | 8 | Chưa làm |
+| F5 | Outbox và worker | TV3 | 8 | Xong: bảng outbox và ghi sự kiện (#14), worker (#23). Còn service worker trong docker compose (TV5 hỗ trợ) |
+| F6 | Luật phát hiện bất thường | TV3 | 8 | Đang review: bảng `fraud_flags`, 4 luật và handler trong worker (`feat/fraud-rules`). Còn API cho Operator |
 | F7 | Đối soát | TV1 | 8 | Xong (#15). Worker chạy mỗi ngày, chạy bù khi khởi động (`feat/scheduled-jobs`) |
 | F8 | Màn hình Operator, Auditor | TV4 | 8 | Chưa làm |
 | F9 | Rate limit, khóa đăng nhập | TV2 | 9 | Chưa làm |
