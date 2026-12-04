@@ -7,7 +7,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import type { StringValue } from 'ms';
 import { AccountsModule } from '../accounts/accounts.module.js';
 import { AuditModule } from '../audit/audit.module.js';
-import { parsePositiveInt } from '../common/throttling/env-limits.js';
+import { RATE_LIMIT_TRACKS } from '../common/throttling/rate-limits.js';
 import { UsersModule } from '../users/users.module.js';
 import { LoginAttempt } from './entities/login-attempt.entity.js';
 import { LoginAttemptsService } from './login-attempts.service.js';
@@ -23,13 +23,7 @@ import { JwtStrategy } from './jwt.strategy.js';
     PassportModule,
     TypeOrmModule.forFeature([LoginAttempt]),
     // F9: rate limit đăng nhập theo IP, ngưỡng chỉnh qua env để demo/load test không phải sửa code
-    ThrottlerModule.forRoot([
-      {
-        name: 'login-ip',
-        ttl: 60_000,
-        limit: () => parsePositiveInt(process.env.RATE_LIMIT_LOGIN_PER_MIN, 5),
-      },
-    ]),
+    ThrottlerModule.forRoot([RATE_LIMIT_TRACKS.loginIp]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
