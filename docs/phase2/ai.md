@@ -129,13 +129,15 @@ Tính tại thời điểm giao dịch, **chỉ dùng dữ liệu trước giao 
 
 | Đặc trưng | Giao dịch được tính |
 |---|---|
-| `amount_to_avg30` | `completed`, cùng tài khoản gửi, `created_at` trong `[t − 30 ngày, t)` |
+| `amount_to_avg30` | `completed`, cùng tài khoản gửi, `created_at` trong `[t − 720 giờ, t)` |
 | `tx_count_5m`, `tx_count_1h`, `tx_count_24h` | Cùng tài khoản gửi, **`completed` và `failed`**, `created_at` trong `[t − khung, t)` |
 | `is_new_payee` | Không có giao dịch `completed` nào trước `t` từ tài khoản gửi tới tài khoản nhận này, toàn bộ lịch sử |
 | `recipient_fan_in_24h`, `sender_fan_in_24h` | `completed`, `COUNT(DISTINCT from_account_id)` của giao dịch vào tài khoản tương ứng, `created_at` trong `[t − 24 giờ, t)` |
 | `hour_sin`, `hour_cos` | `h` là giờ nguyên 0 đến 23 theo `Asia/Ho_Chi_Minh`; `sin(2πh/24)`, `cos(2πh/24)` |
 | `account_age_days` | `(t − accounts.created_at)` tính bằng giây chia 86400, số thực, không làm tròn |
 
+- **30 ngày là đúng 720 giờ**, như `timedelta(days=30)` của Python. SQL viết `interval '720 hours'`, không viết `'30 days'`: cộng trừ theo ngày trên `timestamptz` phụ thuộc múi giờ của phiên kết nối, ở múi giờ có giờ mùa hè sẽ lệch 1 giờ.
+- **Giá trị phụ cho luật, không gửi cho model:** `completed_count_30d`, số giao dịch được tính trong `amount_to_avg30` (cùng khung `[t − 720 giờ, t)`), dùng cho điều kiện K của `LARGE_AMOUNT`. `evaluate.py` tính đúng như vậy khi chấm luật offline (cấu hình A ở mục 8).
 - **`drain_ratio`:** lấy `balance_after + amount` từ dòng sổ cái debit của chính giao dịch đang chấm để dựng lại số dư **trước** giao dịch. Cách này không vi phạm nguyên tắc chỉ dùng dữ liệu trước giao dịch.
 - So sánh thời gian làm trong SQL theo `transactions.created_at`, không qua `Date` của JavaScript (quy ước của handler ở F5).
 - Câu SQL dùng các index có sẵn `idx_transactions_from`, `idx_transactions_to`. `is_new_payee` viết bằng `EXISTS`.
@@ -157,7 +159,9 @@ Tính tại thời điểm giao dịch, **chỉ dùng dữ liệu trước giao 
 - **`HIGH_VELOCITY`** đếm các giao dịch **trước**, không tính giao dịch đang chấm, và **đếm cả `failed`**. Với N = 5 thì giao dịch thứ 6 trong 5 phút bị gắn cờ.
 - `fraud_flags.score` theo thang 0 đến 100 cho mọi `rule_code`.
 - **`ML_ANOMALY` có trong CHECK của `rule_code` ngay từ migration F6**, để bước 5 ở mục 12 không phải viết migration chỉ để sửa ràng buộc.
-- Ngưỡng để trong cấu hình, không viết cứng trong code: `FRAUD_LARGE_AMOUNT_RATIO`, `FRAUD_LARGE_AMOUNT_MIN_HISTORY`, `FRAUD_VELOCITY_WINDOW_MINUTES`, `FRAUD_VELOCITY_MAX_COUNT`, `FRAUD_NEW_PAYEE_MIN_AMOUNT`, `FRAUD_DRAIN_RATIO`, `FRAUD_DRAIN_MIN_AMOUNT`.
+- Ngưỡng để trong cấu hình, không viết cứng trong code: `FRAUD_LARGE_AMOUNT_RATIO`, `FRAUD_LARGE_AMOUNT_MIN_HISTORY`, `FRAUD_VELOCITY_MAX_COUNT`, `FRAUD_NEW_PAYEE_MIN_AMOUNT`, `FRAUD_DRAIN_RATIO`, `FRAUD_DRAIN_MIN_AMOUNT`.
+- **Khung 5 phút của `HIGH_VELOCITY` không cấu hình**, cố định theo đặc trưng `tx_count_5m`. Cho đổi khung thì luật và model sẽ đọc hai con số khác nhau.
+- Mọi ngưỡng so bằng `>=`. Số tiền so chính xác tới đơn vị xu, không qua số thực. Điều kiện chính xác nằm ở hàm thuần `evaluateFraudRules` (`backend/src/fraud/fraud-rules.ts`), `evaluate.py` chấm theo đúng các điều kiện này.
 
 ## 6. Model
 
