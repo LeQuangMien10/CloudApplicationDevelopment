@@ -114,7 +114,9 @@ describe('Đối soát (F7, e2e)', () => {
       ['customer', 'an@example.com'],
       ['binh', 'binh@example.com'],
     ]) {
-      const user = await dataSource.getRepository(User).findOneByOrFail({ email });
+      const user = await dataSource
+        .getRepository(User)
+        .findOneByOrFail({ email });
       tokens[name] = await jwt.signAsync({ sub: user.id, role: user.role });
       if (name === 'admin') adminId = user.id;
     }
@@ -190,7 +192,10 @@ describe('Đối soát (F7, e2e)', () => {
       [res.body.id],
     )) as { actor_id: string; metadata: { status: string } }[];
     expect(audit).toEqual([
-      { actor_id: adminId, metadata: expect.objectContaining({ status: 'ok' }) },
+      {
+        actor_id: adminId,
+        metadata: expect.objectContaining({ status: 'ok' }),
+      },
     ]);
 
     // Auditor đọc lại được đúng báo cáo vừa chạy
@@ -205,6 +210,25 @@ describe('Đối soát (F7, e2e)', () => {
       .set('Authorization', `Bearer ${tokens.auditor}`)
       .expect(200);
     expect(list.body.items[0].id).toBe(res.body.id);
+
+    // Cả 3 API trả đúng các field trong docs/api.md, không trả nguyên entity
+    const FIELDS = [
+      'accountsChecked',
+      'details',
+      'durationMs',
+      'id',
+      'invalidTransactions',
+      'mismatchedAccounts',
+      'runAt',
+      'status',
+      'totalBalance',
+      'transactionsChecked',
+      'trigger',
+      'triggeredBy',
+    ];
+    for (const body of [res.body, detail.body, list.body.items[0]]) {
+      expect(Object.keys(body as object).sort()).toEqual(FIELDS);
+    }
   });
 
   it('2. hai tài khoản lệch bù trừ nhau: tổng vẫn bằng 0 nhưng vẫn phát hiện từng tài khoản', async () => {
@@ -379,7 +403,9 @@ describe('Đối soát (F7, e2e)', () => {
         await m.query(
           `DELETE FROM idempotency_keys WHERE key LIKE '${KEY_PREFIX}%'`,
         );
-        await m.query(`DELETE FROM ledger_entries WHERE transaction_id IN (${ids})`);
+        await m.query(
+          `DELETE FROM ledger_entries WHERE transaction_id IN (${ids})`,
+        );
         await m.query(
           `DELETE FROM transactions WHERE description LIKE '${DESCRIPTION_PREFIX}%'`,
         );
