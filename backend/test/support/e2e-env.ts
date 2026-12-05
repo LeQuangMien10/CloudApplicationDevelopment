@@ -7,3 +7,10 @@
  */
 process.env.RATE_LIMIT_LOGIN_PER_MIN = '1000';
 process.env.RATE_LIMIT_TRANSFER_PER_MIN = '1000';
+
+/**
+ * F11: OTP chạy ở chế độ sandbox để e2e đọc được mã từ response, throttle
+ * OTP theo IP nới lỏng — riêng spec throttle tự đặt ngưỡng thấp khi cần.
+ */
+process.env.OTP_SANDBOX = 'true';
+process.env.RATE_LIMIT_OTP_PER_MIN = '1000';

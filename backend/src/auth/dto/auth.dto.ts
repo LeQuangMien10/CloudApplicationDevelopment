@@ -1,7 +1,8 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -18,11 +19,25 @@ export class RegisterDto {
   @MaxLength(100)
   fullName: string;
 
-  @ApiProperty({ example: 'an@example.com' })
+  @ApiProperty({
+    example: '0901234567',
+    description: 'Số điện thoại di động Việt Nam, đã nhận mã OTP',
+  })
+  @Matches(/^\+?84|0\d{9}$/, {
+    message: 'phone phải là số điện thoại di động Việt Nam hợp lệ',
+  })
+  phone: string;
+
+  @ApiProperty({ example: '123456', description: 'Mã OTP 6 chữ số vừa nhận' })
+  @Matches(/^\d{6}$/, { message: 'otpCode phải gồm 6 chữ số' })
+  otpCode: string;
+
+  @ApiPropertyOptional({ example: 'an@example.com' })
+  @IsOptional()
   @Transform(toLowerTrim)
   @IsEmail()
   @MaxLength(255)
-  email: string;
+  email?: string;
 
   @ApiProperty({
     example: 'Password@123',
@@ -38,10 +53,15 @@ export class RegisterDto {
 }
 
 export class LoginDto {
-  @ApiProperty({ example: 'an@example.com' })
+  @ApiProperty({
+    example: 'an@example.com',
+    description: 'Email (staff) hoặc số điện thoại (khách, F12)',
+  })
   @Transform(toLowerTrim)
-  @IsEmail()
-  email: string;
+  @IsString()
+  @MinLength(3)
+  @MaxLength(255)
+  identifier: string;
 
   @ApiProperty({ example: 'Password@123' })
   @IsString()
@@ -57,6 +77,28 @@ export class LoginResponseDto {
   expiresIn: number;
 }
 
+export class OtpRequestDto {
+  @ApiProperty({
+    example: '0901234567',
+    description: 'Số điện thoại di động Việt Nam, chuẩn hóa ở service',
+  })
+  @Matches(/^\+?84|0\d{9}$/, {
+    message: 'phone phải là số điện thoại di động Việt Nam hợp lệ',
+  })
+  phone: string;
+}
+
+export class OtpRequestResponseDto {
+  @ApiProperty({ example: 300, description: 'Số giây mã còn hiệu lực' })
+  expiresIn: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Chỉ có khi OTP_SANDBOX=true — môi trường thật không bao giờ trả mã',
+  })
+  debugCode?: string;
+}
+
 export class RegisterResponseDto {
   @ApiProperty()
   id: string;
@@ -64,8 +106,11 @@ export class RegisterResponseDto {
   @ApiProperty()
   fullName: string;
 
-  @ApiProperty()
-  email: string;
+  @ApiProperty({ description: 'SĐT E.164 không dấu' })
+  phone: string;
+
+  @ApiProperty({ nullable: true, description: 'Tùy chọn, chỉ lưu hồ sơ' })
+  email: string | null;
 
   @ApiProperty({ description: 'Tài khoản VND tự tạo, số dư 0' })
   accountNumber: string;

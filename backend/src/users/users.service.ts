@@ -14,18 +14,29 @@ export class UsersService {
     private readonly auditService: AuditService,
   ) {}
 
-  /** Lấy cả passwordHash (mặc định cột này bị ẩn) để AuthService kiểm tra mật khẩu. */
-  findByEmailWithPassword(email: string): Promise<User | null> {
+  /**
+   * Lấy cả passwordHash (mặc định cột này bị ẩn) để AuthService kiểm tra mật khẩu.
+   * F12: identifier chứa '@' là email (chữ thường), còn lại là SĐT đã chuẩn hóa E.164.
+   */
+  findByIdentifierWithPassword(identifier: string): Promise<User | null> {
+    const isEmail = identifier.includes('@');
     return this.users
       .createQueryBuilder('u')
       .addSelect('u.passwordHash')
-      .where('u.email = :email', { email: email.toLowerCase() })
+      .where(isEmail ? 'u.email = :value' : 'u.phone = :value', {
+        value: identifier,
+      })
       .getOne();
   }
 
   /** Dùng bởi JwtStrategy để kiểm tra trạng thái mỗi request. */
   findById(id: string): Promise<User | null> {
     return this.users.findOneBy({ id });
+  }
+
+  /** Tra user theo SĐT đã chuẩn hóa E.164 (F11: chặn đăng ký trùng SĐT). */
+  findByPhone(phone: string): Promise<User | null> {
+    return this.users.findOneBy({ phone });
   }
 
   /** Danh sách user mới nhất trước. passwordHash bị ẩn sẵn bởi select:false. */

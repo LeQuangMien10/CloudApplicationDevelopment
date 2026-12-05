@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
 import { openOwnerDataSource } from './support/owner-data-source.js';
+import { registerCustomer } from './support/register-customer.js';
 
 // Cần PostgreSQL đã chạy migration + seed: npm run db:reset hoặc migration:run + seed
 describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
@@ -38,16 +39,13 @@ describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
   }
 
   async function register(email: string) {
-    await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: 'Khách F9', email, password: 'Password@123' })
-      .expect(201);
+    await registerCustomer(app, { fullName: 'Khách F9', email });
   }
 
   function login(email: string, password: string) {
     return request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password });
+      .send({ identifier: email, password });
   }
 
   it('sai 5 lần trong 15 phút -> đăng nhập đúng mật khẩu cũng 423 LOGIN_TEMPORARILY_LOCKED kèm retryAfter và audit log', async () => {
@@ -66,7 +64,7 @@ describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
 
     const logs = await owner.query(
       `SELECT metadata FROM audit_logs WHERE action = 'auth_login_locked'
-       AND metadata->>'email' = $1`,
+       AND metadata->>'identifier' = $1`,
       [email],
     );
     expect(logs.length).toBe(1);
