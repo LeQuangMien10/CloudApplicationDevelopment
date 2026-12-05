@@ -1,16 +1,31 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import type { RequestUser } from '../auth/jwt.strategy.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { UserRole } from '../users/entities/user.entity.js';
-import { FraudFlagPageResponse } from './dto/fraud-flag.response.js';
+import {
+  FraudFlagPageResponse,
+  FraudFlagResponse,
+} from './dto/fraud-flag.response.js';
 import { ListFraudFlagsQuery } from './dto/list-fraud-flags.query.js';
+import { ReviewFraudFlagDto } from './dto/review-fraud-flag.dto.js';
 import { FraudFlagsService } from './fraud-flags.service.js';
 
 /**
@@ -34,5 +49,28 @@ export class OperatorFraudFlagsController {
   @ApiResponse({ status: 403, description: 'FORBIDDEN' })
   list(@Query() query: ListFraudFlagsQuery): Promise<FraudFlagPageResponse> {
     return this.fraudFlagsService.findPaginated(query);
+  }
+
+  @Patch(':id')
+  @Roles(UserRole.OPERATOR, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Xử lý cảnh báo: open sang confirmed hoặc dismissed, note bắt buộc khi dismissed',
+  })
+  @ApiResponse({ status: 200, type: FraudFlagResponse })
+  @ApiResponse({ status: 400, description: 'VALIDATION_ERROR' })
+  @ApiResponse({ status: 403, description: 'FORBIDDEN' })
+  @ApiResponse({ status: 404, description: 'FRAUD_FLAG_NOT_FOUND' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'FRAUD_FLAG_ALREADY_REVIEWED - cảnh báo không còn open, details.status là trạng thái hiện tại',
+  })
+  review(
+    @CurrentUser() operator: RequestUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewFraudFlagDto,
+  ): Promise<FraudFlagResponse> {
+    return this.fraudFlagsService.review(id, dto, operator);
   }
 }

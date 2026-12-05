@@ -1,13 +1,17 @@
-import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { DataSource, type EntityManager } from 'typeorm';
+import { AuditAction } from '../audit/entities/audit-log.entity.js';
+import { AuditService } from '../audit/audit.service.js';
+import { AppException } from '../common/exceptions/app.exception.js';
 import type { ListFraudFlagsQuery } from './dto/list-fraud-flags.query.js';
 import type {
   FraudFlagPageResponse,
   FraudFlagResponse,
 } from './dto/fraud-flag.response.js';
-import type {
+import type { ReviewFraudFlagDto } from './dto/review-fraud-flag.dto.js';
+import {
   FraudFlagStatus,
-  FraudRuleCode,
+  type FraudRuleCode,
 } from './entities/fraud-flag.entity.js';
 
 /** Một dòng của câu SELECT cảnh báo, trước khi gom thành FraudFlagResponse. */
@@ -52,7 +56,86 @@ const FLAG_JOINS = `
 /** Phụ trách: TV3 Nhật. Cảnh báo bất thường cho operator, auditor, admin (F6). */
 @Injectable()
 export class FraudFlagsService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly auditService: AuditService,
+  ) {}
+
+  /**
+   * Operator xử lý cảnh báo: chỉ từ open sang confirmed hoặc dismissed, một lần duy nhất.
+   *
+   * - Khóa dòng bằng FOR UPDATE: hai operator xử lý cùng lúc thì người sau chờ, rồi thấy
+   *   cảnh báo đã xử lý và nhận 409, không ghi đè quyết định của người trước.
+   * - UPDATE chỉ 4 cột: banking_app chỉ có quyền UPDATE trên status, reviewed_by, reviewed_at,
+   *   note (migration CreateFraudFlags), nên không dùng save() của TypeORM.
+   * - Audit log ghi trong cùng transaction.
+   */
+  async review(
+    id: string,
+    dto: ReviewFraudFlagDto,
+    actor: { id: string; role: string },
+  ): Promise<FraudFlagResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      const [flag] = (await manager.query(
+        `SELECT transaction_id AS "transactionId", rule_code AS "ruleCode", status
+         FROM fraud_flags WHERE id = $1 FOR UPDATE`,
+        [id],
+      )) as {
+        transactionId: string;
+        ruleCode: FraudRuleCode;
+        status: FraudFlagStatus;
+      }[];
+      if (!flag) {
+        throw new AppException(
+          'FRAUD_FLAG_NOT_FOUND',
+          'Không tìm thấy cảnh báo',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      if (flag.status !== FraudFlagStatus.OPEN) {
+        throw new AppException(
+          'FRAUD_FLAG_ALREADY_REVIEWED',
+          'Cảnh báo đã được xử lý',
+          HttpStatus.CONFLICT,
+          { status: flag.status },
+        );
+      }
+
+      const note = dto.note ?? null;
+      await manager.query(
+        `UPDATE fraud_flags
+         SET status = $2, reviewed_by = $3, reviewed_at = now(), note = $4
+         WHERE id = $1`,
+        [id, dto.status, actor.id, note],
+      );
+      await this.auditService.log(manager, {
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: AuditAction.FRAUD_FLAG_REVIEWED,
+        targetType: 'fraud_flag',
+        targetId: id,
+        metadata: {
+          transactionId: flag.transactionId,
+          ruleCode: flag.ruleCode,
+          status: dto.status,
+          note,
+        },
+      });
+
+      return (await this.findOne(manager, id))!;
+    });
+  }
+
+  private async findOne(
+    manager: EntityManager,
+    id: string,
+  ): Promise<FraudFlagResponse | null> {
+    const [row] = (await manager.query(
+      `SELECT ${FLAG_COLUMNS} ${FLAG_JOINS} WHERE f.id = $1`,
+      [id],
+    )) as FraudFlagRow[];
+    return row ? toFraudFlagResponse(row) : null;
+  }
 
   /** Danh sách mới nhất trước, lọc theo trạng thái nếu có. */
   async findPaginated(

@@ -24,14 +24,11 @@ export enum AuditAction {
   TRANSFER_FAILED = 'transfer_failed',
   RECONCILIATION_RUN = 'reconciliation_run',
   TRANSACTION_TIMED_OUT = 'transaction_timed_out',
+  FRAUD_FLAG_REVIEWED = 'fraud_flag_reviewed',
 }
 
 export type AuditTargetType =
-  | 'user'
-  | 'account'
-  | 'transaction'
-  | 'fraud_flag'
-  | 'reconciliation_report';
+  'user' | 'account' | 'transaction' | 'fraud_flag' | 'reconciliation_report';
 
 @Entity('audit_logs')
 @Index('idx_audit_logs_actor_created', ['actorId', 'createdAt'])

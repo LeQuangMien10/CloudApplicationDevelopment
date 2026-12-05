@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
@@ -191,6 +192,186 @@ describe('API cảnh báo bất thường cho operator (F6, e2e)', () => {
     ])('6. tham số sai (%s) thì 400 VALIDATION_ERROR', async (query) => {
       const res = await list(tokens.operator, query).expect(400);
       expect(res.body.code).toBe('VALIDATION_ERROR');
+    });
+  });
+
+  describe('PATCH /api/operator/fraud-flags/:id', () => {
+    const review = (token: string, id: string, body: object) =>
+      api()
+        .patch(`/api/operator/fraud-flags/${id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body);
+
+    /** Thêm một cảnh báo open mới vào giao dịch thứ hai, mỗi test dùng một luật khác nhau */
+    const openFlag = async (ruleCode: string) => {
+      const [{ id }] = (await owner.query(
+        `INSERT INTO fraud_flags (transaction_id, rule_code, score)
+         VALUES ($1, $2, 70) RETURNING id`,
+        [transactionIds[1], ruleCode],
+      )) as { id: string }[];
+      return id;
+    };
+
+    const auditOf = (flagId: string) =>
+      owner.query(
+        `SELECT actor_id AS "actorId", actor_role AS "actorRole", action,
+                target_type AS "targetType", metadata
+         FROM audit_logs WHERE target_id = $1 ORDER BY created_at`,
+        [flagId],
+      ) as Promise<
+        {
+          actorId: string;
+          actorRole: string;
+          action: string;
+          targetType: string;
+          metadata: Record<string, unknown>;
+        }[]
+      >;
+
+    it('7. auditor và customer không xử lý được (403), cảnh báo vẫn open', async () => {
+      for (const role of ['auditor', 'customer']) {
+        const res = await review(tokens[role], flagIds[0], {
+          status: 'confirmed',
+        }).expect(403);
+        expect(res.body.code).toBe('FORBIDDEN');
+      }
+      const [{ status }] = (await owner.query(
+        `SELECT status FROM fraud_flags WHERE id = $1`,
+        [flagIds[0]],
+      )) as { status: string }[];
+      expect(status).toBe('open');
+    });
+
+    it('8. operator xác nhận không cần note: trả cảnh báo đã xử lý, ghi audit log cùng transaction', async () => {
+      const id = await openFlag('LARGE_AMOUNT');
+
+      const res = await review(tokens.operator, id, {
+        status: 'confirmed',
+      }).expect(200);
+
+      expect(res.body).toMatchObject({
+        id,
+        ruleCode: 'LARGE_AMOUNT',
+        status: 'confirmed',
+        reviewedBy: { id: operator.id, fullName: operator.fullName },
+        reviewedAt: expect.any(String),
+        note: null,
+        transaction: { id: transactionIds[1] },
+      });
+      expect(await auditOf(id)).toEqual([
+        {
+          actorId: operator.id,
+          actorRole: 'operator',
+          action: 'fraud_flag_reviewed',
+          targetType: 'fraud_flag',
+          metadata: {
+            transactionId: transactionIds[1],
+            ruleCode: 'LARGE_AMOUNT',
+            status: 'confirmed',
+            note: null,
+          },
+        },
+      ]);
+    });
+
+    it('9. admin bỏ qua cảnh báo kèm note, note được bỏ khoảng trắng hai đầu', async () => {
+      const id = await openFlag('HIGH_VELOCITY');
+
+      const res = await review(tokens.admin, id, {
+        status: 'dismissed',
+        note: '  Khách chuyển tiền mua nhà  ',
+      }).expect(200);
+
+      expect(res.body).toMatchObject({
+        status: 'dismissed',
+        note: 'Khách chuyển tiền mua nhà',
+      });
+      const [log] = await auditOf(id);
+      expect(log).toMatchObject({
+        actorRole: 'admin',
+        metadata: { status: 'dismissed', note: 'Khách chuyển tiền mua nhà' },
+      });
+    });
+
+    it('10. cảnh báo đã xử lý thì 409 FRAUD_FLAG_ALREADY_REVIEWED, không ghi đè, không thêm audit log', async () => {
+      // flagIds[1] đã confirmed từ trước
+      const res = await review(tokens.operator, flagIds[1], {
+        status: 'dismissed',
+        note: 'Đổi ý',
+      }).expect(409);
+
+      expect(res.body).toMatchObject({
+        code: 'FRAUD_FLAG_ALREADY_REVIEWED',
+        details: { status: 'confirmed' },
+      });
+      const [row] = (await owner.query(
+        `SELECT status, note FROM fraud_flags WHERE id = $1`,
+        [flagIds[1]],
+      )) as { status: string; note: string }[];
+      expect(row).toEqual({ status: 'confirmed', note: 'Đã gọi xác minh' });
+      expect(await auditOf(flagIds[1])).toEqual([]);
+    });
+
+    it('11. hai operator xử lý cùng lúc: chỉ một người thắng, người kia nhận 409', async () => {
+      const id = await openFlag('NEW_PAYEE_LARGE');
+
+      // Giữ khóa dòng trước, để hai request chắc chắn chồng lên nhau thay vì chạy lần lượt.
+      // Không có FOR UPDATE trong service thì cả hai cùng đọc thấy open và cùng trả 200.
+      const holder = owner.createQueryRunner();
+      await holder.connect();
+      await holder.startTransaction();
+      let results: { status: number }[];
+      try {
+        await holder.query(
+          `SELECT 1 FROM fraud_flags WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+        const pending = Promise.all([
+          review(tokens.operator, id, { status: 'confirmed' }),
+          review(tokens.admin, id, {
+            status: 'dismissed',
+            note: 'Bình thường',
+          }),
+        ]);
+        await sleep(300);
+        await holder.commitTransaction();
+        results = await pending;
+      } finally {
+        if (holder.isTransactionActive) await holder.rollbackTransaction();
+        await holder.release();
+      }
+
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        200, 409,
+      ]);
+      expect(await auditOf(id)).toHaveLength(1);
+    });
+
+    it('12. cảnh báo không tồn tại thì 404 FRAUD_FLAG_NOT_FOUND', async () => {
+      const res = await review(
+        tokens.operator,
+        '00000000-0000-4000-8000-000000000000',
+        { status: 'confirmed' },
+      ).expect(404);
+      expect(res.body.code).toBe('FRAUD_FLAG_NOT_FOUND');
+    });
+
+    it.each([
+      ['status khác confirmed, dismissed', { status: 'open' }],
+      ['dismissed thiếu note', { status: 'dismissed' }],
+      [
+        'dismissed note chỉ có khoảng trắng',
+        { status: 'dismissed', note: '   ' },
+      ],
+      ['note quá 500 ký tự', { status: 'confirmed', note: 'x'.repeat(501) }],
+      ['note không phải chuỗi', { status: 'confirmed', note: 123 }],
+    ])('13. %s thì 400 VALIDATION_ERROR', async (_case, body) => {
+      const res = await review(tokens.operator, flagIds[0], body).expect(400);
+      expect(res.body.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('14. id không phải UUID thì 400', async () => {
+      await review(tokens.operator, 'abc', { status: 'confirmed' }).expect(400);
     });
   });
 });
