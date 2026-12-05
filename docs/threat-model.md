@@ -8,7 +8,7 @@ Phụ trách: TV2 Châu Anh (F10 Phase 2), Hiếu bổ sung bằng chứng hạ 
 
 ---
 
-## 0. Bảng tổng hợp 6 rủi ro chính
+## 0. Bảng tổng hợp 7 rủi ro chính
 
 Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Thấp, Trung bình, Cao. Cột "Còn lại" là mức sau khi đã có biện pháp.
 
@@ -20,6 +20,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 | 4 | Sổ cái, audit log | Người có quyền vào DB sửa, xóa để che gian lận | Kết nối database, credential của ứng dụng | Thấp | Cao | User DB của ứng dụng chỉ `SELECT`, `INSERT`; trigger chặn sửa, xóa kể cả owner | Thấp |
 | 5 | Số dư, lịch sử giao dịch | Ghi nửa chừng, mất vết audit khi có lỗi hoặc chạy đồng thời | Luồng chuyển tiền | Trung bình | Cao | Một DB transaction, sổ cái kép kiểm tra lúc commit, Idempotency-Key, audit log cùng transaction, đối soát hằng ngày | Thấp |
 | 6 | Tài khoản khách hàng, chi phí SMS | Brute-force mã OTP, SMS pumping qua luồng xin mã công khai | `POST /api/auth/otp/request`, công khai (F11) | Cao | Trung bình | Mã 6 số bcrypt hash, dùng một lần, sai 5 lần vô hiệu, hạn 5 phút; throttle IP 5 lần/phút; cooldown 60 giây theo SĐT đã chuẩn hóa; sandbox chỉ với console | Thấp |
+| 7 | Sổ cái, số dư khách | Operator nạp sai số tiền, nạp trùng, hoặc lạm dụng quyền nạp | `POST /api/operator/accounts/:id/deposit` (UC1) | Thấp | Cao | Role guard (Operator/Admin), Idempotency-Key chống nạp trùng, khóa 2 tài khoản theo thứ tự, audit `deposit_completed` kèm amount, đối soát hằng ngày đối chiếu quỹ | Thấp |
 
 ---
 
@@ -185,6 +186,29 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Cooldown là check-then-insert (TOCTOU): hai request đồng thời cùng SĐT từ IP khác nhau có thể đều qua check và cấp 2 SMS. Throttle IP (5 lần/phút) giới hạn phần nào; nếu sau này chạy nhiều backend thật thì cân nhắc khóa ứng dụng hoặc unique constraint theo cửa sổ.
 - Dò SĐT toàn cục qua nhiều mã khác nhau vẫn khả thi hơn so với silent-drop (trả 200 như gửi thật); chưa làm vì đổi trải nghiệm người dùng thật.
 - Khi bật SMS provider thật phải có cap chi phí cho SMS pumping — đây là lý do adapter provider thật nằm ngoài F11.
+
+---
+
+## 7. Operator nạp sai, nạp trùng hoặc lạm dụng quyền nạp (UC1)
+
+**Mô tả:** `POST /api/operator/accounts/:id/deposit` ghi trực tiếp tiền vào tài khoản khách. Operator gõ nhầm số tiền (thừa/zéro), double-click nạp trùng, hoặc lạm dụng quyền nạp vào tài khoản đồng phạm.
+
+**Tác nhân:** operator (staff có quyền), hoặc kẻ chiếm được tài khoản operator.
+
+**Biện pháp đã làm:**
+- Role guard: chỉ Operator và Admin gọi được; customer/auditor nhận `403`.
+- **Idempotency-Key bắt buộc** tái dùng pattern transfer: cùng key cùng nội dung trả đúng response cũ (nạp trùng không xảy ra khi retry mạng), khác nội dung `409 IDEMPOTENCY_CONFLICT`; hai request song song cùng key chỉ sinh một giao dịch.
+- Khóa 2 tài khoản (quỹ + đích) theo thứ tự số tài khoản tăng dần trước khi cập nhật; 2 bút toán qua `LedgerPostingService` có assert cân; tổng số dư hệ thống luôn bằng 0 (kiểm được bằng `SELECT sum(balance)`).
+- Không nạp vào chính quỹ (`422 CANNOT_MODIFY_SYSTEM_ACCOUNT`); đích phải `active` (`422 TARGET_ACCOUNT_NOT_ACTIVE`) — nạp là tiền vào nên chặn như nhận chuyển khoản.
+- Mỗi lần nạp ghi audit `deposit_completed` trong cùng transaction với metadata `amount`, `accountNumber`; đối soát hằng ngày đối chiếu số dư với sổ cái nên nạp sai lệch phát hiện được.
+
+**Bằng chứng:**
+- `backend/test/operator-deposit.e2e-spec.ts`, 10 test: thành công (2 bút toán cân, tổng số dư = 0, audit có metadata), customer/auditor `403`, amount sai `400`, thiếu key `400`, nạp vào quỹ `422`, tài khoản frozen `422` rồi mở lại nạp được, id không tồn tại `404`, gửi lại cùng key trả response cũ, cùng key khác nội dung `409`, song song cùng key chỉ 1 giao dịch.
+- `backend/src/transactions/deposit.service.spec.ts`: unit cho từng nhánh lỗi và thứ tự khóa.
+
+**Khoảng trống còn lại:**
+- Chưa có hạn mức nạp tối đa và bước duyệt hai người (approval workflow) — operator nhầm số vẫn ghi được vào sổ, phát hiện nhờ audit + đối soát. Thêm hạn mức qua env là một validation, để phần làm thêm nếu nhóm yêu cầu.
+- Chưa có outbox event cho nạp tiền — chưa có bên tiêu thụ; khi F6 cần chấm điểm nạp bất thường thì thêm `DEPOSIT_COMPLETED` vào worker là một handler.
 
 ---
 

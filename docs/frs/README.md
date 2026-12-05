@@ -39,7 +39,11 @@ Giao diện frontend đang hoàn thiện.
 - Không đổi được tài khoản quỹ (`422 CANNOT_MODIFY_SYSTEM_ACCOUNT`) và tài khoản đã đóng (`422 ACCOUNT_CLOSED`).
 - Gọi đúng trạng thái hiện có trả `200`, không ghi log trùng. Đổi trạng thái và audit log nằm trong cùng DB transaction.
 
-**Nạp tiền mô phỏng** (Operator): chưa làm, hiện tiền mẫu được tạo bằng seed **(cần chốt người làm)**.
+**Nạp tiền mô phỏng** (`POST /api/operator/accounts/:id/deposit`, Operator và Admin) — Xong (TV2)
+- Nạp từ tài khoản quỹ `000000000000` (được phép âm) vào tài khoản khách `active`; không nạp vào chính quỹ. Bắt buộc header `Idempotency-Key`: gửi lại cùng key cùng nội dung trả đúng response cũ, khác nội dung `409 IDEMPOTENCY_CONFLICT`.
+- Ghi 1 giao dịch `deposit` + 2 bút toán cân + audit log `deposit_completed` trong cùng DB transaction. Quỹ trừ, khách cộng nên tổng số dư hệ thống luôn bằng 0.
+- `amount` chuỗi số dương tối đa 2 chữ số thập phân; `content` tùy chọn ≤140 ký tự.
+- Lỗi: `400 IDEMPOTENCY_KEY_REQUIRED`, `400 VALIDATION_ERROR`, `404 TARGET_ACCOUNT_NOT_FOUND`, `409 IDEMPOTENCY_CONFLICT`, `422 CANNOT_MODIFY_SYSTEM_ACCOUNT`, `422 TARGET_ACCOUNT_NOT_ACTIVE`, `403` với customer/auditor.
 
 ## UC2. Xem số dư
 

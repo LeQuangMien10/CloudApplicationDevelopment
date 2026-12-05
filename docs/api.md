@@ -27,6 +27,7 @@ Thiết kế dự kiến để các thành viên làm thống nhất. Người p
 | GET | `/api/audit-logs?actorId=&action=&from=&to=&requestId=&page=&limit=` | Auditor, Admin | Tra cứu audit log (F2) | TV2 | 7 | **Xong** |
 | PATCH | `/api/operator/accounts/:id/status` | Operator, Admin | Khóa, mở tài khoản ngân hàng, body `{ status: "frozen" \| "active", reason }` (F3) | TV2 | 7 | **Xong** |
 | GET | `/api/operator/accounts?accountNumber=` | Operator, Auditor, Admin | Tra cứu tài khoản theo số tài khoản, trả `id` để gọi API khóa/mở (Issue #11) | TV2 | 8 | **Xong** |
+| POST | `/api/operator/accounts/:id/deposit` | Operator, Admin | Nạp tiền mô phỏng từ tài khoản quỹ vào tài khoản khách, bắt buộc header `Idempotency-Key` (UC1) | TV2 | 13 | **Xong** |
 | GET | `/api/operator/fraud-flags?status=&page=&limit=` | Operator, Auditor, Admin | Danh sách cảnh báo bất thường (F6) | TV3 | 8 | Chưa |
 | PATCH | `/api/operator/fraud-flags/:id` | Operator, Admin | Xử lý cảnh báo, body `{ status: "confirmed" \| "dismissed", note }` (F6) | TV3 | 8 | Chưa |
 | GET | `/api/reconciliation/reports?status=&page=&limit=` | Auditor, Admin | Danh sách báo cáo đối soát (F7) | TV1 | 8 | **Xong** |
@@ -145,6 +146,19 @@ Rate limit và khóa đăng nhập (F9, F12):
 ```
 
 F11/F12: `email` là `null` với khách đăng ký không nhập email; `phone` là `null` với staff và khách chỉ có email.
+
+**`POST /api/operator/accounts/:id/deposit`** → `201` — Operator, Admin (UC1: nạp tiền mô phỏng)
+
+```json
+// header bắt buộc
+Idempotency-Key: <chuỗi ≤64 ký tự>
+// request — :id là id tài khoản khách (lấy từ API tra cứu)
+{ "amount": "500000.00", "content": "Nạp tiền mô phỏng" }
+// response
+{ "transactionId": "<uuid>", "accountNumber": "100000000001", "amount": "500000.00", "balance": "10500000.00" }
+```
+
+Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000` (được phép âm) trong cùng DB transaction với audit log `deposit_completed`. `amount` là chuỗi số dương, tối đa 2 chữ số thập phân; `content` tùy chọn ≤140 ký tự, lưu vào `description`. Chỉ tài khoản đích `active` mới nạp được; không nạp vào chính quỹ. Gửi lại cùng key cùng nội dung trả đúng response cũ; khác nội dung → `409 IDEMPOTENCY_CONFLICT`. Xem [frs UC1](frs/README.md).
 
 **`GET /api/accounts/lookup/100000000002`** → `200`. Màn hình chuyển khoản dùng để hiện tên người nhận. Chỉ trả 3 trường dưới đây, không trả số dư hay email. Số tài khoản không đủ 12 chữ số trả `400 VALIDATION_ERROR`. Không tồn tại hoặc là tài khoản hệ thống `000000000000` thì trả `404 TARGET_ACCOUNT_NOT_FOUND`.
 

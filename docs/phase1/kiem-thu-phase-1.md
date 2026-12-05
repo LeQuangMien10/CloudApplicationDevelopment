@@ -156,6 +156,24 @@ Chạy với `OTP_SANDBOX=true` trong `.env` để Swagger đọc được mã t
 | 5g.6 | Auditor `GET /api/audit-logs?action=auth_login_locked` | `metadata.identifier` là SĐT đã chuẩn hóa (không còn khóa `metadata.email`) | [ ] | |
 | 5g.7 | Đăng nhập identifier `ab` (2 ký tự) | `400 VALIDATION_ERROR` (identifier tối thiểu 3 ký tự) | [ ] | |
 
+## 5h. Operator nạp tiền mô phỏng (làm bằng Swagger)
+
+Lấy `id` tài khoản khách từ API tra cứu (`GET /api/operator/accounts?accountNumber=`), đăng nhập bằng `operator@bank.local`.
+
+| # | Thao tác | Kết quả mong đợi | Đạt | Ghi chú |
+|---|---|---|---|---|
+| 5h.1 | `POST /api/operator/accounts/:id/deposit` với `{"amount":"500000.00","content":"Nạp demo"}`, header `Idempotency-Key` | `201` có `transactionId`, `accountNumber`, `balance` tăng đúng 500.000 | [ ] | |
+| 5h.2 | Gửi lại đúng key, đúng body | Trả đúng response cũ, số dư không đổi, chỉ 1 giao dịch | [ ] | |
+| 5h.3 | Gửi lại đúng key, đổi `content` | `409 IDEMPOTENCY_CONFLICT` | [ ] | |
+| 5h.4 | Bỏ header `Idempotency-Key` | `400 IDEMPOTENCY_KEY_REQUIRED` | [ ] | |
+| 5h.5 | `amount` `"-1.00"`, `"abc"`, `"0.00"` | `400 VALIDATION_ERROR` | [ ] | |
+| 5h.6 | Nạp vào tài khoản quỹ (id của `000000000000`) | `422 CANNOT_MODIFY_SYSTEM_ACCOUNT` | [ ] | |
+| 5h.7 | Khóa tài khoản của An rồi nạp | `422 TARGET_ACCOUNT_NOT_ACTIVE`; mở lại thì nạp được | [ ] | |
+| 5h.8 | Customer gọi API này | `403 FORBIDDEN` | [ ] | |
+| 5h.9 | Auditor gọi API này | `403 FORBIDDEN` | [ ] | |
+| 5h.10 | `SELECT sum(balance) FROM accounts;` sau vài lần nạp | Vẫn `0.00` (quỹ trừ đúng bằng khách cộng) | [ ] | |
+| 5h.11 | Auditor `GET /api/audit-logs?action=deposit_completed` | Có dòng kèm `metadata.amount`, `metadata.accountNumber` | [ ] | |
+
 ## 6. Toàn vẹn dữ liệu và kỹ thuật
 
 Chạy bằng `docker compose exec db psql -U bank -d banking -c "<câu SQL>"`.
