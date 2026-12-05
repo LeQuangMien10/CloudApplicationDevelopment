@@ -56,8 +56,7 @@ export class OperatorDepositController {
   })
   @ApiResponse({
     status: 422,
-    description:
-      'CANNOT_MODIFY_SYSTEM_ACCOUNT; TARGET_ACCOUNT_NOT_ACTIVE; gửi lại lỗi 422 đã lưu từ lần trước',
+    description: 'CANNOT_MODIFY_SYSTEM_ACCOUNT; TARGET_ACCOUNT_NOT_ACTIVE',
   })
   deposit(
     @CurrentUser() operator: RequestUser,

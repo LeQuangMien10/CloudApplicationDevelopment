@@ -20,7 +20,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 | 4 | Sổ cái, audit log | Người có quyền vào DB sửa, xóa để che gian lận | Kết nối database, credential của ứng dụng | Thấp | Cao | User DB của ứng dụng chỉ `SELECT`, `INSERT`; trigger chặn sửa, xóa kể cả owner | Thấp |
 | 5 | Số dư, lịch sử giao dịch | Ghi nửa chừng, mất vết audit khi có lỗi hoặc chạy đồng thời | Luồng chuyển tiền | Trung bình | Cao | Một DB transaction, sổ cái kép kiểm tra lúc commit, Idempotency-Key, audit log cùng transaction, đối soát hằng ngày | Thấp |
 | 6 | Tài khoản khách hàng, chi phí SMS | Brute-force mã OTP, SMS pumping qua luồng xin mã công khai | `POST /api/auth/otp/request`, công khai (F11) | Cao | Trung bình | Mã 6 số bcrypt hash, dùng một lần, sai 5 lần vô hiệu, hạn 5 phút; throttle IP 5 lần/phút; cooldown 60 giây theo SĐT đã chuẩn hóa; sandbox chỉ với console | Thấp |
-| 7 | Sổ cái, số dư khách | Operator nạp sai số tiền, nạp trùng, hoặc lạm dụng quyền nạp | `POST /api/operator/accounts/:id/deposit` (UC1) | Thấp | Cao | Role guard (Operator/Admin), Idempotency-Key chống nạp trùng, khóa 2 tài khoản theo thứ tự, audit `deposit_completed` kèm amount, đối soát hằng ngày đối chiếu quỹ | Thấp |
+| 7 | Sổ cái, số dư khách | Operator nạp sai số tiền, nạp trùng, hoặc lạm dụng quyền nạp | `POST /api/operator/accounts/:id/deposit` (UC1) | Thấp | Cao | Role guard (Operator/Admin), Idempotency-Key chống nạp trùng (key scope theo từng operator, hash gồm accountId), khóa 2 tài khoản theo thứ tự, audit `deposit_completed` kèm amount, đối soát hằng ngày đối chiếu quỹ | Thấp |
 
 ---
 

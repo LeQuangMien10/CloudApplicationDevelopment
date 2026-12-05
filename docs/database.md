@@ -22,9 +22,9 @@ erDiagram
 |---|---|---|
 | `users` | id, full_name, email, password_hash, phone, role, status | role: customer, operator, auditor, admin. status: active, locked. **F11: `email` nullable** (khách đăng ký bằng SĐT có thể không có email), `phone` E.164 không dấu 11 chữ số (vd. `84901234567`), unique **partial** `WHERE phone IS NOT NULL` — staff không có SĐT, nhiều dòng NULL không vi phạm. Operator, auditor là nhân viên ngân hàng, không có tài khoản ngân hàng, chỉ tạo bằng seed |
 | `accounts` | id, user_id, account_number, balance, currency, status, is_system, version | status: active, frozen, closed |
-| `transactions` | id, type, status, from_account_id, to_account_id, amount, description, failure_reason, initiated_by, completed_at | type: transfer, deposit. status: processing, completed, failed |
+| `transactions` | id, type, status, from_account_id, to_account_id, amount, description, failure_reason, initiated_by, completed_at | type: transfer, deposit. status: processing, completed, failed. Từ UC1 nạp tiền: `initiated_by` của giao dịch `deposit` là id operator thực hiện nạp |
 | `ledger_entries` | id, transaction_id, account_id, direction, amount, balance_after | Sổ cái kép, chỉ thêm dòng |
-| `idempotency_keys` | (user_id, key), request_hash, transaction_id, response_code, response_body, expires_at | Chống gửi trùng |
+| `idempotency_keys` | (user_id, key), request_hash, transaction_id, response_code, response_body, expires_at | Chống gửi trùng. `request_hash` gồm toàn bộ nội dung nghiệp vụ (nạp tiền còn gồm accountId từ URL) — khác nội dung là `409 IDEMPOTENCY_CONFLICT` |
 | `audit_logs` | id, actor_id, actor_role, action, target_type, target_id, request_id, ip, metadata (jsonb), created_at | Nhật ký kiểm toán (F2). **Chỉ thêm dòng**, xem chi tiết bên dưới |
 | `outbox_events` | id, event_type, payload (jsonb), status, attempts, available_at, last_error, created_at, processed_at | Hàng đợi sự kiện cho worker (F5). status: pending, done, failed. Xem chi tiết bên dưới |
 | `reconciliation_reports` | id, trigger, triggered_by, status, accounts_checked, mismatched_accounts, total_balance, transactions_checked, invalid_transactions, details (jsonb), duration_ms, run_at | Kết quả đối soát (F7). App chỉ có `SELECT`, `INSERT`, xem chi tiết bên dưới |

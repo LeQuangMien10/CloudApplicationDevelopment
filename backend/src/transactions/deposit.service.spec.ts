@@ -10,8 +10,18 @@ import { LedgerPostingService } from './services/ledger-posting.service.js';
 import { DepositService } from './deposit.service.js';
 
 vi.mock('crypto', () => ({
-  createHash: vi.fn(() => ({ update: vi.fn().mockReturnThis(), digest: vi.fn(() => 'hash-abc') })),
+  // digest phụ thuộc payload: hash khác nhau khi accountId khác nhau
+  createHash: vi.fn(() => ({
+    update: vi.fn((x: string) => ({
+      digest: vi.fn(() => `hash:${x}`),
+    })),
+  })),
 }));
+
+/** Hash mà service tính cho một cặp (accountId, dto) — khớp mock crypto ở trên. */
+function hashOf(accountId: string, dto: { amount: string; content?: string }) {
+  return `hash:${JSON.stringify({ accountId, ...dto })}`;
+}
 
 describe('DepositService — nạp tiền mô phỏng từ tài khoản quỹ (Operator)', () => {
   const auditService = { log: vi.fn(), logStandalone: vi.fn() };
@@ -206,7 +216,7 @@ describe('DepositService — nạp tiền mô phỏng từ tài khoản quỹ (O
     const old = {
       userId: 'op-1',
       key: 'key-1',
-      requestHash: 'hash-abc',
+      requestHash: hashOf(targetId, dto),
       responseCode: HttpStatus.CREATED,
       responseBody: { transactionId: 'tx-old', balance: '500000.00' },
     };
@@ -225,7 +235,7 @@ describe('DepositService — nạp tiền mô phỏng từ tài khoản quỹ (O
   });
 
   it('cùng key khác nội dung -> 409 IDEMPOTENCY_CONFLICT', async () => {
-    idempotencyExists({ requestHash: 'hash-khac', key: 'key-1' });
+    idempotencyExists({ requestHash: 'hash-khác-hash cũ', key: 'key-1' });
 
     const err = await service
       .deposit(operator as never, targetId, 'key-1', dto)
@@ -238,23 +248,26 @@ describe('DepositService — nạp tiền mô phỏng từ tài khoản quỹ (O
     expect(err.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
-  it('key đã dùng cho request 422 trước đó -> ném lại đúng lỗi đã lưu', async () => {
+  it('cùng key cùng body nhưng KHÁC accountId -> 409, không trả response của tài khoản kia', async () => {
+    // accountId nằm ở URL param — phải nằm trong hash, nếu không replay cho
+    // tài khoản khác sẽ trả response cũ của tài khoản cũ mà không nạp tiền
     idempotencyExists({
-      requestHash: 'hash-abc',
+      requestHash: hashOf(targetId, dto),
       key: 'key-1',
-      responseCode: HttpStatus.UNPROCESSABLE_ENTITY,
-      responseBody: { code: 'TARGET_ACCOUNT_NOT_ACTIVE', message: 'x' },
+      responseCode: HttpStatus.CREATED,
+      responseBody: { transactionId: 'tx-old', balance: '500000.00' },
     });
 
+    const otherAccountId = 'acc-different-uuid';
     const err = await service
-      .deposit(operator as never, targetId, 'key-1', dto)
+      .deposit(operator as never, otherAccountId, 'key-1', dto)
       .then(
         () => null,
         (e) => e,
       );
 
     expect(err).toBeInstanceOf(AppException);
-    expect(err.code).toBe('TARGET_ACCOUNT_NOT_ACTIVE');
+    expect(err.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
   it('tài khoản không tồn tại -> 404 TARGET_ACCOUNT_NOT_FOUND', async () => {

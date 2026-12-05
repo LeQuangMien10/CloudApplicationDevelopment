@@ -255,4 +255,39 @@ describe('Operator nạp tiền mô phỏng (e2e)', () => {
     );
     expect(saved[0].c).toBe(1);
   });
+
+  it('cùng key cùng body nhưng khác accountId -> 409, không trả response của tài khoản kia', async () => {
+    // accountId nằm ở URL — phải nằm trong request_hash, nếu không replay
+    // nhầm tài khoản sẽ trả response cũ mà không nạp tiền
+    const k = key();
+    const body = { amount: '6000.00' };
+    await deposit(operatorToken, customerAccountId, body, k).expect(201);
+
+    const otherAccount = (
+      await owner.query(
+        `SELECT a.id FROM accounts a
+         JOIN users u ON u.id = a.user_id
+         WHERE u.email = 'binh@example.com'`,
+      )
+    )[0].id;
+    const before = await owner.query(
+      `SELECT balance::text FROM accounts WHERE id = $1`,
+      [otherAccount],
+    );
+
+    const res = await deposit(
+      operatorToken,
+      otherAccount,
+      body,
+      k,
+    ).expect(409);
+    expect(res.body.code).toBe('IDEMPOTENCY_CONFLICT');
+
+    // tài khoản kia không nhận được tiền (so với balance trước khi gọi)
+    const after = await owner.query(
+      `SELECT balance::text FROM accounts WHERE id = $1`,
+      [otherAccount],
+    );
+    expect(Number(after[0].balance)).toBe(Number(before[0].balance));
+  });
 });

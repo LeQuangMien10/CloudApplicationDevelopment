@@ -56,8 +56,11 @@ export class DepositService {
       );
     }
 
+    // Hash PHẢI gồm accountId (nằm ở URL param, ngoài body) — nếu chỉ hash
+    // body thì replay cùng key/cùng amount cho tài khoản khác sẽ trả response
+    // cũ của tài khoản cũ mà không nạp tiền
     const requestHash = createHash('sha256')
-      .update(JSON.stringify(dto))
+      .update(JSON.stringify({ accountId, ...dto }))
       .digest('hex');
 
     return this.dataSource.transaction(async (manager: EntityManager) => {
@@ -89,18 +92,6 @@ export class DepositService {
             'IDEMPOTENCY_CONFLICT',
             'Idempotency-Key đã được sử dụng với yêu cầu khác',
             HttpStatus.CONFLICT,
-          );
-        }
-        // Lần gửi trước thất bại nghiệp vụ: trả lại đúng lỗi 422 đã lưu
-        if (existingKey.responseCode === HttpStatus.UNPROCESSABLE_ENTITY) {
-          const saved = existingKey.responseBody as {
-            code: string;
-            message: string;
-          };
-          throw new AppException(
-            saved.code,
-            saved.message,
-            existingKey.responseCode,
           );
         }
         return existingKey.responseBody as DepositResult;
