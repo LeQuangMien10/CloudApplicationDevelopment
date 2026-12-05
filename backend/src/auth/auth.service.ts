@@ -165,14 +165,23 @@ export class AuthService {
     return outcome.response;
   }
 
+  /**
+   * F12: đăng nhập bằng identifier — chứa '@' là đường email (đã lowercase bởi
+   * Transform), còn lại là SĐT đi qua normalizePhone. SĐT sai format thì không
+   * tra cứu được user nhưng vẫn so khớp DUMMY_HASH để thời gian phản hồi không
+   * tiết lộ; bộ đếm khóa của F9 đếm theo identifier đã chuẩn hóa — chuẩn hóa
+   * không được thì dùng identifier thô làm bucket, tránh ghi NULL vào DB.
+   */
   async login(dto: LoginDto): Promise<LoginResponseDto> {
-    const emailNorm = dto.email.toLowerCase();
+    const isEmail = dto.identifier.includes('@');
+    const identifierNorm = isEmail ? dto.identifier : normalizePhone(dto.identifier);
+    const bucket = identifierNorm ?? dto.identifier;
     const ip = getRequestContext()?.ip ?? null;
 
     // Khóa đăng nhập (F9) kiểm tra TRƯỚC bcrypt: người đoán mật khẩu không được
     // tiêu tốn thêm bcrypt CPU của hệ thống khi đã vượt ngưỡng
     const { count, oldestFailureAt } =
-      await this.loginAttempts.recentFailures(emailNorm);
+      await this.loginAttempts.recentFailures(bucket);
     if (count >= LOCKOUT_THRESHOLD) {
       const windowMs = LOCKOUT_WINDOW_MINUTES * 60_000;
       const retryAfter = oldestFailureAt
@@ -187,7 +196,7 @@ export class AuthService {
         action: AuditAction.AUTH_LOGIN_LOCKED,
         targetType: 'user',
         targetId: null,
-        metadata: { email: emailNorm, retryAfter },
+        metadata: { identifier: bucket, retryAfter },
       });
       throw new AppException(
         'LOGIN_TEMPORARILY_LOCKED',
@@ -197,28 +206,30 @@ export class AuthService {
       );
     }
 
-    const user = await this.usersService.findByEmailWithPassword(emailNorm);
+    const user = identifierNorm
+      ? await this.usersService.findByIdentifierWithPassword(identifierNorm)
+      : null;
 
-    // Luôn chạy bcrypt.compare (kể cả khi email không tồn tại) để thời gian
-    // phản hồi đồng nhất; sai email hoặc sai mật khẩu -> cùng một thông báo
+    // Luôn chạy bcrypt.compare (kể cả khi identifier không tồn tại) để thời gian
+    // phản hồi đồng nhất; sai identifier hoặc sai mật khẩu -> cùng một thông báo
     const passwordOk = await compare(
       dto.password,
       user?.passwordHash ?? DUMMY_HASH,
     );
     if (!user || !passwordOk) {
-      await this.loginAttempts.record(emailNorm, ip, false);
-      // actorId null khi email không tồn tại; không bao giờ ghi mật khẩu vào metadata
+      await this.loginAttempts.record(bucket, ip, false);
+      // actorId null khi identifier không tồn tại; không bao giờ ghi mật khẩu vào metadata
       await this.auditService.logStandalone({
         actorId: user?.id ?? null,
         actorRole: user?.role ?? null,
         action: AuditAction.AUTH_LOGIN_FAILED,
         targetType: 'user',
         targetId: user?.id ?? null,
-        metadata: { email: emailNorm, reason: 'invalid_credentials' },
+        metadata: { identifier: bucket, reason: 'invalid_credentials' },
       });
       throw new AppException(
         'INVALID_CREDENTIALS',
-        'Email hoặc mật khẩu không đúng',
+        'Email, số điện thoại hoặc mật khẩu không đúng',
         HttpStatus.UNAUTHORIZED,
       );
     }
@@ -232,7 +243,7 @@ export class AuthService {
         action: AuditAction.AUTH_LOGIN_FAILED,
         targetType: 'user',
         targetId: user.id,
-        metadata: { email: emailNorm, reason: 'user_locked' },
+        metadata: { identifier: bucket, reason: 'user_locked' },
       });
       throw new AppException(
         'USER_LOCKED',
@@ -251,7 +262,7 @@ export class AuthService {
     };
 
     // Đăng nhập thành công đưa bộ đếm về 0: các dòng fail cũ bị bỏ qua khi đếm
-    await this.loginAttempts.record(emailNorm, ip, true);
+    await this.loginAttempts.record(bucket, ip, true);
     await this.auditService.logStandalone({
       actorId: user.id,
       actorRole: user.role,

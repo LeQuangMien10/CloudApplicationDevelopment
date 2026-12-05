@@ -53,10 +53,15 @@ export class RegisterDto {
 }
 
 export class LoginDto {
-  @ApiProperty({ example: 'an@example.com' })
+  @ApiProperty({
+    example: 'an@example.com',
+    description: 'Email (staff) hoặc số điện thoại (khách, F12)',
+  })
   @Transform(toLowerTrim)
-  @IsEmail()
-  email: string;
+  @IsString()
+  @MinLength(3)
+  @MaxLength(255)
+  identifier: string;
 
   @ApiProperty({ example: 'Password@123' })
   @IsString()

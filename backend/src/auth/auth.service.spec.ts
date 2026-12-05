@@ -15,7 +15,7 @@ import { RegisterDto } from './dto/auth.dto.js';
 vi.mock('bcrypt', () => ({ hash: vi.fn(), compare: vi.fn() }));
 
 describe('AuthService', () => {
-  const usersService = { findByEmailWithPassword: vi.fn() };
+  const usersService = { findByIdentifierWithPassword: vi.fn() };
   const accountsService = { createForUser: vi.fn() };
   const jwtService = { signAsync: vi.fn(), decode: vi.fn() };
   const manager = { insert: vi.fn(), update: vi.fn() };
@@ -222,28 +222,32 @@ describe('AuthService', () => {
     });
   });
 
-  describe('login()', () => {
+  describe('login() — identifier là email hoặc SĐT (F12)', () => {
     const makeUser = (overrides: Partial<User> = {}): User =>
       ({
         id: 'u1',
         email: 'an@example.com',
+        phone: '84901234567',
         passwordHash: '$2b$12$hash',
         role: UserRole.CUSTOMER,
         status: UserStatus.ACTIVE,
         ...overrides,
       }) as User;
 
-    it('đăng nhập đúng -> trả accessToken và expiresIn 900', async () => {
-      usersService.findByEmailWithPassword.mockResolvedValue(makeUser());
+    async function loginOk(identifier: string) {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(makeUser());
       vi.mocked(compare).mockResolvedValue(true as never);
       jwtService.signAsync.mockResolvedValue('token-abc' as never);
       jwtService.decode.mockReturnValue({ exp: 1000, iat: 100 });
+      return service.login({ identifier, password: 'Password@123' });
+    }
 
-      const res = await service.login({
-        email: 'an@example.com',
-        password: 'Password@123',
-      });
+    it('đăng nhập đúng bằng email -> trả accessToken, tra cứu theo email', async () => {
+      const res = await loginOk('an@example.com');
 
+      expect(usersService.findByIdentifierWithPassword).toHaveBeenCalledWith(
+        'an@example.com',
+      );
       expect(jwtService.signAsync).toHaveBeenCalledWith({
         sub: 'u1',
         role: 'customer',
@@ -257,12 +261,36 @@ describe('AuthService', () => {
       expect(res).toEqual({ accessToken: 'token-abc', expiresIn: 900 });
     });
 
-    it('sai mật khẩu -> 401 INVALID_CREDENTIALS', async () => {
-      usersService.findByEmailWithPassword.mockResolvedValue(makeUser());
+    it('đăng nhập bằng SĐT dạng 090... -> tra cứu theo E.164 đã chuẩn hóa', async () => {
+      await loginOk('0901234567');
+
+      expect(usersService.findByIdentifierWithPassword).toHaveBeenCalledWith(
+        '84901234567',
+      );
+    });
+
+    it('identifier SĐT sai format -> vẫn so hash giả rồi 401, không ném sớm (chống timing)', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(null);
       vi.mocked(compare).mockResolvedValue(false as never);
 
       const err = await service
-        .login({ email: 'an@example.com', password: 'Sai@123' })
+        .login({ identifier: 'abc123', password: 'Password@123' })
+        .then(
+          () => null,
+          (e) => e,
+        );
+
+      expect(err).toBeInstanceOf(AppException);
+      expect(err.code).toBe('INVALID_CREDENTIALS');
+      expect(vi.mocked(compare)).toHaveBeenCalledTimes(1);
+    });
+
+    it('sai mật khẩu -> 401 message mới, audit metadata dùng khóa identifier đã chuẩn hóa', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(makeUser());
+      vi.mocked(compare).mockResolvedValue(false as never);
+
+      const err = await service
+        .login({ identifier: '0901234567', password: 'Sai@123' })
         .then(
           () => null,
           (e) => e,
@@ -271,11 +299,15 @@ describe('AuthService', () => {
       expect(err).toBeInstanceOf(AppException);
       expect(err.code).toBe('INVALID_CREDENTIALS');
       expect(err.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
+      expect((err.getResponse() as { message: string }).message).toBe(
+        'Email, số điện thoại hoặc mật khẩu không đúng',
+      );
       expect(auditService.logStandalone).toHaveBeenCalledWith(
         expect.objectContaining({
           actorId: 'u1',
           action: AuditAction.AUTH_LOGIN_FAILED,
           metadata: expect.objectContaining({
+            identifier: '84901234567',
             reason: 'invalid_credentials',
           }),
         }),
@@ -283,11 +315,11 @@ describe('AuthService', () => {
     });
 
     it('email không tồn tại -> INVALID_CREDENTIALS, vẫn so hash giả (chống timing attack)', async () => {
-      usersService.findByEmailWithPassword.mockResolvedValue(null);
+      usersService.findByIdentifierWithPassword.mockResolvedValue(null);
       vi.mocked(compare).mockResolvedValue(false as never);
 
       const err = await service
-        .login({ email: 'nobody@example.com', password: 'Password@123' })
+        .login({ identifier: 'nobody@example.com', password: 'Password@123' })
         .then(
           () => null,
           (e) => e,
@@ -304,14 +336,14 @@ describe('AuthService', () => {
       );
     });
 
-    it('user bị khóa -> 401 USER_LOCKED', async () => {
-      usersService.findByEmailWithPassword.mockResolvedValue(
+    it('user bị khóa -> 401 USER_LOCKED, audit metadata.identifier', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(
         makeUser({ status: UserStatus.LOCKED }),
       );
       vi.mocked(compare).mockResolvedValue(true as never);
 
       const err = await service
-        .login({ email: 'an@example.com', password: 'Password@123' })
+        .login({ identifier: 'an@example.com', password: 'Password@123' })
         .then(
           () => null,
           (e) => e,
@@ -325,55 +357,53 @@ describe('AuthService', () => {
         expect.objectContaining({
           actorId: 'u1',
           action: AuditAction.AUTH_LOGIN_FAILED,
-          metadata: expect.objectContaining({ reason: 'user_locked' }),
+          metadata: expect.objectContaining({
+            identifier: 'an@example.com',
+            reason: 'user_locked',
+          }),
         }),
       );
     });
 
-    it('đăng nhập thành công ghi login_attempts success=true', async () => {
-      usersService.findByEmailWithPassword.mockResolvedValue(makeUser());
-      vi.mocked(compare).mockResolvedValue(true as never);
-      jwtService.signAsync.mockResolvedValue('token-abc' as never);
-      jwtService.decode.mockReturnValue({ exp: 1000, iat: 100 });
-
-      await service.login({ email: 'an@example.com', password: 'Password@123' });
+    it('đăng nhập thành công ghi login_attempts success=true với identifier đã chuẩn hóa', async () => {
+      await loginOk('0901234567');
 
       expect(loginAttempts.record).toHaveBeenCalledWith(
-        'an@example.com',
+        '84901234567',
         null,
         true,
       );
     });
 
-    it('sai mật khẩu ghi login_attempts success=false', async () => {
-      usersService.findByEmailWithPassword.mockResolvedValue(makeUser());
+    it('sai mật khẩu ghi login_attempts success=false với identifier đã chuẩn hóa', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(makeUser());
       vi.mocked(compare).mockResolvedValue(false as never);
 
       await service
-        .login({ email: 'an@example.com', password: 'Sai@123' })
+        .login({ identifier: '0901234567', password: 'Sai@123' })
         .catch(() => {});
 
       expect(loginAttempts.record).toHaveBeenCalledWith(
-        'an@example.com',
+        '84901234567',
         null,
         false,
       );
     });
 
     it('đúng mật khẩu nhưng user bị khóa KHÔNG ghi login_attempts (không phải lần đoán)', async () => {
-      usersService.findByEmailWithPassword.mockResolvedValue(
+      usersService.findByIdentifierWithPassword.mockResolvedValue(
         makeUser({ status: UserStatus.LOCKED }),
       );
       vi.mocked(compare).mockResolvedValue(true as never);
 
       await service
-        .login({ email: 'an@example.com', password: 'Password@123' })
+        .login({ identifier: 'an@example.com', password: 'Password@123' })
         .catch(() => {});
 
       expect(loginAttempts.record).not.toHaveBeenCalled();
     });
 
-    it('sai đủ 5 lần trong cửa sổ -> 423 LOGIN_TEMPORARILY_LOCKED TRƯỚC khi chạy bcrypt, kèm retryAfter và audit AUTH_LOGIN_LOCKED', async () => {
+    it('khóa 5/15 của F9 chạy theo identifier đã chuẩn hóa -> 423 TRƯỚC bcrypt, audit metadata.identifier', async () => {
       const oldest = new Date(Date.now() - 60_000);
       loginAttempts.recentFailures.mockResolvedValue({
         count: 5,
@@ -381,7 +411,7 @@ describe('AuthService', () => {
       });
 
       const err = await service
-        .login({ email: 'an@example.com', password: 'Password@123' })
+        .login({ identifier: '0901234567', password: 'Password@123' })
         .then(
           () => null,
           (e) => e,
@@ -393,13 +423,14 @@ describe('AuthService', () => {
       expect(err.details.retryAfter).toBeGreaterThan(0);
       expect(err.details.retryAfter).toBeLessThanOrEqual(900);
       // khóa chặn trước bcrypt: kẻ đoán mật khẩu không được đốt CPU của hệ thống
-      expect(usersService.findByEmailWithPassword).not.toHaveBeenCalled();
+      expect(loginAttempts.recentFailures).toHaveBeenCalledWith('84901234567');
+      expect(usersService.findByIdentifierWithPassword).not.toHaveBeenCalled();
       expect(vi.mocked(compare)).not.toHaveBeenCalled();
       expect(auditService.logStandalone).toHaveBeenCalledWith(
         expect.objectContaining({
           action: AuditAction.AUTH_LOGIN_LOCKED,
           metadata: expect.objectContaining({
-            email: 'an@example.com',
+            identifier: '84901234567',
             retryAfter: err.details.retryAfter,
           }),
         }),

@@ -16,6 +16,8 @@ export interface RequestUser {
   id: string;
   /** F11: null với khách đăng ký bằng SĐT, không nhập email. */
   email: string | null;
+  /** F12: E.164 không dấu; null với staff và khách chỉ có email. */
+  phone: string | null;
   fullName: string;
   role: UserRole;
 }
@@ -53,6 +55,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     return {
       id: user.id,
       email: user.email,
+      phone: user.phone,
       fullName: user.fullName,
       role: user.role,
     };
