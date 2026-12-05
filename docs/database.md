@@ -91,7 +91,8 @@ erDiagram
   - **Điểm:** `LARGE_AMOUNT` 60, `HIGH_VELOCITY` 50, `NEW_PAYEE_LARGE` 70, `DRAIN_ACCOUNT` 80, `ML_ANOMALY` = `round(score × 100)` của dịch vụ. Ngưỡng đọc từ các biến `FRAUD_*` trong `.env.example`.
   - **Không tìm thấy chuyển khoản `completed`** theo `transactionId` của sự kiện thì handler ném lỗi: worker thử lại rồi đánh dấu `failed`, giữ `last_error` để kiểm tra.
   - **Dịch vụ chấm điểm:** `SCORING_URL` để trống thì chỉ dùng luật, worker cảnh báo một lần lúc khởi động. Phần gọi HTTP, timeout và bộ ngắt mạch làm ở bước 5 của ai.md mục 12. `FraudScorer` không bao giờ ném lỗi: dịch vụ lỗi thì trả null, handler chỉ dùng luật.
-  - **Dọn dữ liệu test:** `fraud_flags` có khóa ngoại tới `transactions`. Test nào để worker chấm luật trên giao dịch của mình thì phải xóa `fraud_flags` (bằng owner) trước khi xóa giao dịch. E2e của F6 dựng dữ liệu trong transaction rồi rollback nên không phải dọn.
+  - **Xử lý cảnh báo (API operator):** `PATCH /api/operator/fraud-flags/:id` khóa dòng bằng `SELECT ... FOR UPDATE`, chỉ chuyển `open` sang `confirmed` hoặc `dismissed` (đã xử lý thì `409`), rồi `UPDATE` đúng 4 cột được cấp quyền, **không dùng `save()`** vì `banking_app` không có quyền `UPDATE` các cột khác. Audit log `fraud_flag_reviewed` ghi trong cùng transaction. Xem [api.md](api.md).
+  - **Dọn dữ liệu test:** `fraud_flags` có khóa ngoại tới `transactions`. Test nào để worker chấm luật trên giao dịch của mình thì phải xóa `fraud_flags` (bằng owner) trước khi xóa giao dịch. E2e đặc trưng và handler dựng dữ liệu trong transaction rồi rollback nên không phải dọn; e2e API tạo giao dịch `failed` và cảnh báo bằng owner rồi xóa sau khi chạy.
 
 - **Đối soát (TV1, F7):**
   - 3 kiểm tra:
@@ -130,7 +131,7 @@ Người phụ trách được chỉnh khi làm và cập nhật mục này tron
 | Bảng `login_attempts` | **Xong tuần 9:** thay cho thêm cột trên `users` — bảng riêng append-only bằng GRANT, xem mục "Khóa đăng nhập sai nhiều lần" ở trên | TV2 | 9 |
 | `transactions` | **Xong tuần 7:** dùng trạng thái `failed` kèm `failure_reason`, không cần migration. Xem quy tắc "Giao dịch failed" ở trên | TV3 | 7 |
 | Bảng `outbox_events` | **Xong tuần 8:** thêm cột `last_error`. Chuyển khoản ghi sự kiện, worker lấy và xử lý, xem mục "Outbox" và "Worker xử lý outbox" ở trên | TV3 | 8 |
-| Bảng `fraud_flags` | **Xong tuần 8 (luật trong worker):** xem mục "Luật bất thường" ở trên. API cho operator làm ở PR sau | TV3 | 8 |
+| Bảng `fraud_flags` | **Xong tuần 8:** worker gắn cờ, operator xem và xử lý qua API, xem mục "Luật bất thường" ở trên | TV3 | 8 |
 | Bảng `reconciliation_reports` | **Xong tuần 8:** xem mục "Đối soát" ở trên | TV1 | 8 |
 
 **Quy tắc cho migration Phase 2:**
