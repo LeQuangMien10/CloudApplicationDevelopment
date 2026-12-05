@@ -97,7 +97,7 @@ Response thêm `"phone": "84901234567"` (staff: `"phone": null`). Không đổi 
 
 ## 4. Migration và schema
 
-PR F11: một migration `backend/src/database/migrations/1761000000000-AddPhoneAndOtpCodes.ts` (timestamp tăng dần: main đã dùng 17604–17609, dòng 17609 là `CreateLoginAttempts` của F9), SQL thuần qua `q.query()`, `down` revoke quyền trước khi drop:
+PR F11: một migration `backend/src/database/migrations/1761100000000-AddPhoneAndOtpCodes.ts` (timestamp tăng dần: main đã dùng 17604–17609 cho F9 và 17610 cho `CreateFraudFlags` của F6 — PR #29), SQL thuần qua `q.query()`, `down` revoke quyền trước khi drop:
 
 ```sql
 -- up
@@ -139,7 +139,7 @@ ALTER TABLE users DROP COLUMN phone;
 |---|---|---|
 | Độ dài mã | 6 chữ số, sinh bằng `randomInt` của `crypto` | hằng `OTP_LENGTH` trong `OtpService` |
 | Hash | bcrypt cost 12 (giống đăng ký) | hằng |
-| Hạn dùng | 5 phút (`expiresIn: 300`) | hằng `OTP_TTL_MINUTES = 5` |
+| Hạn dùng | 5 phút (`expiresIn: 300`) | hằng `OTP_TTL_SECONDS = 300` |
 | Dùng một lần | `consumed_at` set trong cùng transaction tạo user | logic |
 | Nhập sai tối đa | 5 lần → mã vô hiệu, `423 OTP_ATTEMPTS_EXCEEDED` | hằng `OTP_MAX_ATTEMPTS = 5` |
 | Cooldown yêu cầu lại | 60 giây theo SĐT → `429 RATE_LIMITED` | kiểm tra **trong DB**: dòng `otp_codes` mới nhất của SĐT (đã chuẩn hóa — `0901234567` và `+84901234567` là một key) có `created_at` trong 60 giây thì `429` kèm `retryAfter`. Không dùng bộ nhớ đếm của throttler cho cooldown: sống qua restart, chạy nhiều backend dùng chung, và guard không phải đọc body thô trước ValidationPipe |
@@ -174,7 +174,7 @@ Cột `action` là varchar nên thêm action không cần migration. Không bao 
 | Action | Ghi bằng | metadata |
 |---|---|---|
 | `auth_otp_requested` | `logStandalone` | `{ phone, sandbox: boolean }` |
-| `auth_otp_failed` | `logStandalone` | `{ phone, reason: 'wrong_code' \| 'expired' \| 'consumed' \| 'max_attempts' }` (lỗi thứ 5 của một mã ghi `max_attempts`) |
+| `auth_otp_failed` | `logStandalone` | `{ phone, reason: 'no_row' \| 'wrong_code' \| 'expired' \| 'consumed' \| 'max_attempts' }` (lỗi thứ 5 của một mã ghi `max_attempts`) |
 | `auth_otp_verified` | `log(manager)` trong transaction đăng ký | `{ phone }` |
 | `auth_register` (có sẵn) | `log(manager)` | thêm `phone` vào metadata hiện có |
 | `auth_login_success/failed/locked` (có sẵn, F9) | như hiện tại | `metadata.email` đổi thành `metadata.identifier` |
