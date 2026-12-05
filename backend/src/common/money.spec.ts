@@ -1,4 +1,4 @@
-import { AMOUNT_REGEX, normalizeAmount } from './money.js';
+import { AMOUNT_REGEX, normalizeAmount, toMinorUnits } from './money.js';
 
 describe('AMOUNT_REGEX', () => {
   it.each(['1', '100000', '1500000.5', '1500000.50', '9999999999999999.99'])(
@@ -34,5 +34,17 @@ describe('normalizeAmount', () => {
     ['9999999999999999.99', '9999999999999999.99'],
   ])('%s → %s', (input, expected) => {
     expect(normalizeAmount(input)).toBe(expected);
+  });
+});
+
+describe('toMinorUnits', () => {
+  it.each([
+    ['1000', 100000n],
+    ['1000.5', 100050n],
+    ['1000.05', 100005n],
+    ['0.01', 1n],
+    ['9999999999999999.99', 999999999999999999n],
+  ])('%s → %s', (input, expected) => {
+    expect(toMinorUnits(input)).toBe(expected);
   });
 });

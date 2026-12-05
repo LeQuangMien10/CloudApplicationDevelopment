@@ -155,7 +155,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - `backend/test/reconciliation.e2e-spec.ts`, `backend/test/stuck-transactions.e2e-spec.ts`: đối soát và quét giao dịch treo.
 - Migration kiểm tra sổ cái: `backend/src/database/migrations/1760500000000-EnforceTransferLedgerIntegrity.ts`.
 
-**Khoảng trống còn lại:** đối soát và quét giao dịch treo đã có, nhưng chưa được gắn lịch chạy tự động cho tới khi worker (F5) xong. Chưa có backup tự động và diễn tập khôi phục (Hiếu, tuần 9).
+**Khoảng trống còn lại:** đối soát và quét giao dịch treo chạy theo lịch trong worker, nhưng worker chưa có service trong docker compose nên chưa chạy trên server. Phát hiện lệch mới ghi log, chưa gửi email cảnh báo. Chưa có backup tự động và diễn tập khôi phục (Hiếu, tuần 9).
 
 ---
 
@@ -209,4 +209,4 @@ Sau demo, chụp ảnh từng bước để đưa vào slide báo cáo. Tài li�
 - Thêm bảng test "mọi endpoint × mọi vai trò" sinh từ Swagger (rủi ro 3).
 - Ghi log việc bật `app.ledger_maintenance`, `app.audit_maintenance` khi chạy thật (rủi ro 4).
 - Backup tự động và diễn tập khôi phục (Hiếu, hạ tầng).
-- Gắn lịch chạy đối soát và quét giao dịch treo vào worker (F5).
+- Service worker trong docker compose để đối soát và quét giao dịch treo chạy trên server (Hiếu). Email cảnh báo khi đối soát lệch.
