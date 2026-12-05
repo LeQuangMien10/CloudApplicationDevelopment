@@ -28,7 +28,11 @@ export enum AuditAction {
 }
 
 export type AuditTargetType =
-  'user' | 'account' | 'transaction' | 'fraud_flag' | 'reconciliation_report';
+  | 'user'
+  | 'account'
+  | 'transaction'
+  | 'fraud_flag'
+  | 'reconciliation_report';
 
 @Entity('audit_logs')
 @Index('idx_audit_logs_actor_created', ['actorId', 'createdAt'])
