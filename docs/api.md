@@ -27,8 +27,8 @@ Thiết kế dự kiến để các thành viên làm thống nhất. Người p
 | GET | `/api/audit-logs?actorId=&action=&from=&to=&requestId=&page=&limit=` | Auditor, Admin | Tra cứu audit log (F2) | TV2 | 7 | **Xong** |
 | PATCH | `/api/operator/accounts/:id/status` | Operator, Admin | Khóa, mở tài khoản ngân hàng, body `{ status: "frozen" \| "active", reason }` (F3) | TV2 | 7 | **Xong** |
 | GET | `/api/operator/accounts?accountNumber=` | Operator, Auditor, Admin | Tra cứu tài khoản theo số tài khoản, trả `id` để gọi API khóa/mở (Issue #11) | TV2 | 8 | **Xong** |
-| GET | `/api/operator/fraud-flags?status=&page=&limit=` | Operator, Auditor, Admin | Danh sách cảnh báo bất thường (F6) | TV3 | 8 | Chưa |
-| PATCH | `/api/operator/fraud-flags/:id` | Operator, Admin | Xử lý cảnh báo, body `{ status: "confirmed" \| "dismissed", note }` (F6) | TV3 | 8 | Chưa |
+| GET | `/api/operator/fraud-flags?status=&page=&limit=` | Operator, Auditor, Admin | Danh sách cảnh báo bất thường (F6) | TV3 | 8 | **Xong** |
+| PATCH | `/api/operator/fraud-flags/:id` | Operator, Admin | Xử lý cảnh báo, body `{ status: "confirmed" \| "dismissed", note }`, `note` bắt buộc khi dismissed (F6) | TV3 | 8 | **Xong** |
 | GET | `/api/reconciliation/reports?status=&page=&limit=` | Auditor, Admin | Danh sách báo cáo đối soát (F7) | TV1 | 8 | **Xong** |
 | GET | `/api/reconciliation/reports/:id` | Auditor, Admin | Chi tiết một báo cáo đối soát (F7) | TV1 | 8 | **Xong** |
 | POST | `/api/reconciliation/run` | Admin | Chạy đối soát ngay, ghi audit log `reconciliation_run` (F7) | TV1 | 8 | **Xong** |
@@ -214,6 +214,47 @@ Rate limit và khóa đăng nhập (F9):
 { "id": "<uuid>", "accountNumber": "100000000001", "status": "frozen", "updatedAt": "..." }
 ```
 
+**`GET /api/operator/fraud-flags?status=&page=&limit=`** → `200` (F6). Operator, auditor, admin; customer nhận `403`. Cảnh báo do worker gắn cờ, mỗi luật trúng một mục. `status` là `open`, `confirmed` hoặc `dismissed`, bỏ trống thì lấy mọi trạng thái. `limit` mặc định 20, tối đa 100, mới nhất trước. Không trả số dư, email, tên chủ tài khoản. `transaction.from.id`, `transaction.to.id` dùng để gọi API khóa tài khoản phía trên.
+
+```json
+{ "items": [ {
+    "id": "<uuid>",
+    "ruleCode": "NEW_PAYEE_LARGE",      // LARGE_AMOUNT, HIGH_VELOCITY, NEW_PAYEE_LARGE, DRAIN_ACCOUNT, ML_ANOMALY
+    "score": 70,                        // 0 đến 100
+    "status": "open",
+    "createdAt": "2026-12-05T10:00:01.000Z",
+    "transaction": {
+      "id": "<uuid>",
+      "amount": "25000000.00",
+      "createdAt": "2026-12-05T10:00:00.000Z",
+      "from": { "id": "<uuid>", "accountNumber": "100000000001" },
+      "to":   { "id": "<uuid>", "accountNumber": "100000000002" }
+    },
+    "reviewedBy": null,                 // { "id": "<uuid>", "fullName": "..." } khi đã xử lý
+    "reviewedAt": null,
+    "note": null
+  } ],
+  "total": 3, "page": 1, "limit": 20 }
+```
+
+Điểm theo luật: `LARGE_AMOUNT` 60, `HIGH_VELOCITY` 50, `NEW_PAYEE_LARGE` 70, `DRAIN_ACCOUNT` 80, `ML_ANOMALY` theo dịch vụ chấm điểm (chưa bật). Điều kiện của từng luật xem [phase2/ai.md](phase2/ai.md) mục 5.
+
+**`PATCH /api/operator/fraud-flags/:id`** → `200` (F6). Operator, admin; auditor nhận `403`. Chỉ chuyển cảnh báo `open` sang `confirmed` hoặc `dismissed`, một lần duy nhất. `note` **bắt buộc khi `dismissed`**, không bắt buộc khi `confirmed`, tối đa 500 ký tự tính sau khi bỏ khoảng trắng hai đầu. `note` rỗng, chỉ có khoảng trắng hoặc `null` coi như không gửi: khi `confirmed` thì lưu `null` (form để trống ô ghi chú vẫn xác nhận được), khi `dismissed` thì `400` với lỗi "note bắt buộc khi bỏ qua cảnh báo". Mỗi lỗi của `note` chỉ trả một câu trong `details`. Ghi audit log `fraud_flag_reviewed`. Trả cảnh báo sau khi xử lý, cùng dạng một mục của danh sách. Không có thì `404 FRAUD_FLAG_NOT_FOUND`; cảnh báo không còn `open` (kể cả khi operator khác vừa xử lý trước) thì `409 FRAUD_FLAG_ALREADY_REVIEWED`, `details.status` là trạng thái hiện tại. Xử lý cảnh báo không khóa tài khoản; muốn khóa thì gọi `PATCH /api/operator/accounts/:id/status`.
+
+```json
+// request
+{ "status": "dismissed", "note": "Đã gọi xác minh, khách chuyển tiền mua nhà" }
+// response
+{ "id": "<uuid>", "ruleCode": "NEW_PAYEE_LARGE", "score": 70, "status": "dismissed", "createdAt": "...",
+  "transaction": { "id": "<uuid>", "amount": "25000000.00", "createdAt": "...",
+                   "from": { "id": "<uuid>", "accountNumber": "100000000001" },
+                   "to":   { "id": "<uuid>", "accountNumber": "100000000002" } },
+  "reviewedBy": { "id": "<uuid>", "fullName": "Nhân viên vận hành" }, "reviewedAt": "...",
+  "note": "Đã gọi xác minh, khách chuyển tiền mua nhà" }
+// 409
+{ "code": "FRAUD_FLAG_ALREADY_REVIEWED", "message": "Cảnh báo đã được xử lý", "requestId": "...", "details": { "status": "confirmed" } }
+```
+
 **`POST /api/transactions/transfer`** → `201`
 
 ```
@@ -294,10 +335,12 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 404 | `SENDER_ACCOUNT_NOT_FOUND` | Tài khoản nguồn không tồn tại hoặc không thuộc user đang đăng nhập (TV3) |
 | 404 | `TARGET_ACCOUNT_NOT_FOUND` | Không có tài khoản đích với số tài khoản đã gửi (TV3); tra cứu số không tồn tại hoặc tài khoản hệ thống (TV4) |
 | 404 | `RECONCILIATION_REPORT_NOT_FOUND` | Không có báo cáo đối soát với id đã gửi (F7) |
+| 404 | `FRAUD_FLAG_NOT_FOUND` | Không có cảnh báo bất thường với id đã gửi (F6) |
 | 404 | `TRANSACTION_NOT_FOUND` | Giao dịch không tồn tại, hoặc không phải giao dịch của mình (TV3) |
 | 409 | `EMAIL_ALREADY_EXISTS` | Đăng ký trùng email |
 | 409 | `RECONCILIATION_IN_PROGRESS` | Đang có một lần đối soát khác chạy (F7) |
 | 409 | `IDEMPOTENCY_CONFLICT` | Cùng Idempotency-Key nhưng khác nội dung (TV3) |
+| 409 | `FRAUD_FLAG_ALREADY_REVIEWED` | Xử lý cảnh báo không còn `open`, kể cả khi operator khác vừa xử lý trước; `details.status` là trạng thái hiện tại (F6) |
 | 422 | `CANNOT_LOCK_SELF` | Admin tự khóa chính mình |
 | 422 | `CANNOT_MODIFY_SYSTEM_ACCOUNT` | Operator/admin cố đổi trạng thái tài khoản quỹ `000000000000` (F3) |
 | 422 | `ACCOUNT_CLOSED` | Tài khoản đã đóng là trạng thái cuối, không khóa/mở lại được (F3) |

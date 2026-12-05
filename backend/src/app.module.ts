@@ -6,6 +6,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { buildDataSourceOptions } from './database/typeorm.config.js';
+import { FraudModule } from './fraud/fraud.module.js';
 import { HealthController } from './health/health.controller.js';
 import { ReconciliationModule } from './reconciliation/reconciliation.module.js';
 import { TransactionsModule } from './transactions/transactions.module.js';
@@ -22,6 +23,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     TransactionsModule,
     ReconciliationModule,
+    FraudModule,
   ],
   controllers: [HealthController],
 })
