@@ -202,12 +202,18 @@ describe('API cảnh báo bất thường cho operator (F6, e2e)', () => {
         .set('Authorization', `Bearer ${token}`)
         .send(body);
 
-    /** Thêm một cảnh báo open mới vào giao dịch thứ hai, mỗi test dùng một luật khác nhau */
-    const openFlag = async (ruleCode: string) => {
+    /**
+     * Thêm một cảnh báo open mới, mặc định vào giao dịch thứ hai. Mỗi cặp (giao dịch, luật)
+     * chỉ dùng một lần vì UNIQUE (transaction_id, rule_code).
+     */
+    const openFlag = async (
+      ruleCode: string,
+      transactionId = transactionIds[1],
+    ) => {
       const [{ id }] = (await owner.query(
         `INSERT INTO fraud_flags (transaction_id, rule_code, score)
          VALUES ($1, $2, 70) RETURNING id`,
-        [transactionIds[1], ruleCode],
+        [transactionId, ruleCode],
       )) as { id: string }[];
       return id;
     };
@@ -357,18 +363,68 @@ describe('API cảnh báo bất thường cho operator (F6, e2e)', () => {
     });
 
     it.each([
-      ['status khác confirmed, dismissed', { status: 'open' }],
-      ['dismissed thiếu note', { status: 'dismissed' }],
+      [
+        'status khác confirmed, dismissed',
+        { status: 'open' },
+        'status chỉ nhận "confirmed" hoặc "dismissed"',
+      ],
+      [
+        'dismissed không gửi note',
+        { status: 'dismissed' },
+        'note bắt buộc khi bỏ qua cảnh báo',
+      ],
+      [
+        'dismissed note null',
+        { status: 'dismissed', note: null },
+        'note bắt buộc khi bỏ qua cảnh báo',
+      ],
+      [
+        'dismissed note rỗng',
+        { status: 'dismissed', note: '' },
+        'note bắt buộc khi bỏ qua cảnh báo',
+      ],
       [
         'dismissed note chỉ có khoảng trắng',
         { status: 'dismissed', note: '   ' },
+        'note bắt buộc khi bỏ qua cảnh báo',
       ],
-      ['note quá 500 ký tự', { status: 'confirmed', note: 'x'.repeat(501) }],
-      ['note không phải chuỗi', { status: 'confirmed', note: 123 }],
-    ])('13. %s thì 400 VALIDATION_ERROR', async (_case, body) => {
-      const res = await review(tokens.operator, flagIds[0], body).expect(400);
-      expect(res.body.code).toBe('VALIDATION_ERROR');
-    });
+      [
+        'note quá 500 ký tự',
+        { status: 'confirmed', note: 'x'.repeat(501) },
+        'note tối đa 500 ký tự',
+      ],
+      [
+        'note không phải chuỗi',
+        { status: 'confirmed', note: 123 },
+        'note phải là chuỗi',
+      ],
+    ])(
+      '13. %s thì 400 VALIDATION_ERROR, đúng một câu lỗi',
+      async (_case, body, message) => {
+        const res = await review(tokens.operator, flagIds[0], body).expect(400);
+        expect(res.body.code).toBe('VALIDATION_ERROR');
+        expect(res.body.details).toEqual([message]);
+      },
+    );
+
+    it.each([
+      ['rỗng', '', 'DRAIN_ACCOUNT'],
+      ['chỉ có khoảng trắng', '   ', 'NEW_PAYEE_LARGE'],
+    ])(
+      '15. xác nhận kèm note %s (form để trống ô ghi chú) thì 200, note lưu null',
+      async (_case, note, ruleCode) => {
+        const id = await openFlag(ruleCode, transactionIds[0]);
+
+        const res = await review(tokens.operator, id, {
+          status: 'confirmed',
+          note,
+        }).expect(200);
+
+        expect(res.body).toMatchObject({ status: 'confirmed', note: null });
+        const [log] = await auditOf(id);
+        expect(log.metadata).toMatchObject({ status: 'confirmed', note: null });
+      },
+    );
 
     it('14. id không phải UUID thì 400', async () => {
       await review(tokens.operator, 'abc', { status: 'confirmed' }).expect(400);
