@@ -87,7 +87,10 @@ export class OtpService {
       { consumedAt: now },
     );
 
-    const code = String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
+    const code = String(randomInt(0, 10 ** OTP_LENGTH)).padStart(
+      OTP_LENGTH,
+      '0',
+    );
     const codeHash = await hash(code, BCRYPT_COST);
     const sandbox = process.env.OTP_SANDBOX === 'true';
 
@@ -100,7 +103,10 @@ export class OtpService {
       expiresAt: new Date(now.getTime() + OTP_TTL_SECONDS * 1000),
       requestIp: ip,
     });
-    await this.smsSender.sendSms(normalized, `Ma OTP: ${code}, hieu luc 5 phut`);
+    await this.smsSender.sendSms(
+      normalized,
+      `Ma OTP: ${code}, hieu luc 5 phut`,
+    );
 
     // Không bao giờ ghi mã thô hay hash vào metadata audit
     await this.auditService.logStandalone({
@@ -119,10 +125,11 @@ export class OtpService {
 
   /**
    * So khớp mã OTP TRONG transaction đăng ký, giữ FOR UPDATE dòng otp mới nhất
-   * của SĐT (design.md §3: chấp nhận giữ khóa ~100ms trong lúc bcrypt so khớp,
-   * để attempts và consumed_at nhất quán dưới cùng một khóa). Khi mã lỗi vẫn
-   * trả kèm otpId của dòng để recordFailure tăng attempts sau khi transaction
-   * chính rollback — rollback không được nuốt mất bộ đếm.
+   * của SĐT. Khi mã lỗi, tăng attempts NGAY TẠI ĐÂY bằng manager của
+   * transaction (còn giữ khóa) — nếu tăng sau khi nhả khóa thì các request
+   * xếp hàng sau đều đọc attempts cũ và đều được so khớp mã (dò song song né
+   * được giới hạn 5 lần). Transaction trả kết quả rồi commit bình thường,
+   * KHÔNG throw bên trong — increment không bị rollback nuốt.
    */
   async peekOtp(
     manager: EntityManager,
@@ -132,10 +139,11 @@ export class OtpService {
     | { ok: true; otpId: string }
     | {
         ok: false;
-        reason: 'wrong_code' | 'expired' | 'consumed' | 'max_attempts';
-        otpId: string;
+        reason:
+          'no_row' | 'wrong_code' | 'expired' | 'consumed' | 'max_attempts';
+        otpId: string | null;
+        maxAttempts: boolean;
       }
-    | { ok: false; reason: 'no_row' }
   > {
     const row: OtpCode | null = await manager
       .createQueryBuilder(OtpCode, 'o')
@@ -143,54 +151,89 @@ export class OtpService {
       .orderBy('o.createdAt', 'DESC')
       .setLock('pessimistic_write')
       .getOne();
-    if (!row) return { ok: false, reason: 'no_row' };
+    if (!row) {
+      return { ok: false, reason: 'no_row', otpId: null, maxAttempts: false };
+    }
 
     // Mã đã đủ 5 lần sai thì CHẾT, cả với mã đúng — chặn TRƯỚC bcrypt để
     // kẻ đoán mã không được tiêu tốn CPU của hệ thống (design.md §5)
     if (row.attempts >= OTP_MAX_ATTEMPTS) {
-      return { ok: false, reason: 'max_attempts', otpId: row.id };
+      return {
+        ok: false,
+        reason: 'max_attempts',
+        otpId: row.id,
+        maxAttempts: true,
+      };
     }
 
     const matches = await compare(otpCode, row.codeHash);
-    if (!matches) return { ok: false, reason: 'wrong_code', otpId: row.id };
-    if (row.expiresAt.getTime() < Date.now()) {
-      return { ok: false, reason: 'expired', otpId: row.id };
+    if (!matches) {
+      const attempts = await this.bumpAttempts(manager, row.id);
+      const maxAttempts = attempts >= OTP_MAX_ATTEMPTS;
+      return {
+        ok: false,
+        reason: maxAttempts ? 'max_attempts' : 'wrong_code',
+        otpId: row.id,
+        maxAttempts,
+      };
     }
-    if (row.consumedAt) return { ok: false, reason: 'consumed', otpId: row.id };
+    if (row.expiresAt.getTime() < Date.now()) {
+      const attempts = await this.bumpAttempts(manager, row.id);
+      return {
+        ok: false,
+        reason: 'expired',
+        otpId: row.id,
+        maxAttempts: attempts >= OTP_MAX_ATTEMPTS,
+      };
+    }
+    if (row.consumedAt) {
+      const attempts = await this.bumpAttempts(manager, row.id);
+      return {
+        ok: false,
+        reason: 'consumed',
+        otpId: row.id,
+        maxAttempts: attempts >= OTP_MAX_ATTEMPTS,
+      };
+    }
     return { ok: true, otpId: row.id };
   }
 
   /**
-   * Ghi nhận một lần nhập OTP sai, chạy NGOÀI transaction đăng ký (một lệnh
-   * UPDATE duy nhất, tự commit). Attempts chạm OTP_MAX_ATTEMPTS thì audit ghi
-   * reason 'max_attempts'. Không bao giờ ghi mã thô hay hash vào metadata.
+   * Tăng attempts bằng manager của transaction, CHỈ RA KHÓA sau khi commit
+   * mang theo increment. Trả về giá trị attempts sau khi tăng.
+   */
+  private async bumpAttempts(
+    manager: EntityManager,
+    otpId: string,
+  ): Promise<number> {
+    // manager.query với UPDATE trả [rows, rowCount] (đặc thù driver Postgres)
+    const raw: unknown = await manager.query(
+      `UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts`,
+      [otpId],
+    );
+    const updatedRows = (
+      Array.isArray(raw) && Array.isArray(raw[0]) ? raw[0] : raw
+    ) as Array<{ attempts: number }>;
+    return Number(updatedRows?.[0]?.attempts ?? 0);
+  }
+
+  /**
+   * Ghi audit một lần nhập OTP sai — chạy sau khi transaction đăng ký commit
+   * (increment attempts đã nằm trong transaction, xem bumpAttempts). reason
+   * nhận từ kết quả peekOtp, đã gồm 'max_attempts'. Không bao giờ ghi mã thô
+   * hay hash vào metadata.
    */
   async recordFailure(
     phone: string,
-    otpId: string | null,
-    reason: 'wrong_code' | 'expired' | 'consumed' | 'no_row' | 'max_attempts',
-  ): Promise<{ maxAttempts: boolean }> {
-    let attempts: number | null = null;
-    if (otpId) {
-      // repo.query với UPDATE trả [rows, rowCount] (đặc thù driver Postgres của TypeORM)
-      const raw: unknown = await this.otpCodes.query(
-        `UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts`,
-        [otpId],
-      );
-      const updatedRows = (
-        Array.isArray(raw) && Array.isArray(raw[0]) ? raw[0] : raw
-      ) as Array<{ attempts: number }>;
-      attempts = Number(updatedRows?.[0]?.attempts ?? 0);
-    }
-    const maxAttempts = attempts !== null && attempts >= OTP_MAX_ATTEMPTS;
+    reason: 'no_row' | 'wrong_code' | 'expired' | 'consumed' | 'max_attempts',
+  ): Promise<void> {
     await this.auditService.logStandalone({
       actorId: null,
       actorRole: null,
       action: AuditAction.AUTH_OTP_FAILED,
       targetType: 'user',
       targetId: null,
-      metadata: { phone, reason: maxAttempts ? 'max_attempts' : reason },
+      metadata: { phone, reason },
     });
-    return { maxAttempts };
   }
 }

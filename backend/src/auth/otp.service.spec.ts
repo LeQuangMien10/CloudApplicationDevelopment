@@ -1,10 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { compare, hash } from 'bcrypt';
-import {
-  IsNull,
-  type EntityManager,
-  type Repository,
-} from 'typeorm';
+import { IsNull, type EntityManager, type Repository } from 'typeorm';
 import { AuditAction } from '../audit/entities/audit-log.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AppException } from '../common/exceptions/app.exception.js';
@@ -60,8 +56,12 @@ describe('OtpService.request (F11)', () => {
     const res = await service.request('0901234567', '127.0.0.1');
 
     const inserted = otpCodes.insert.mock.calls[0][0] as OtpCode;
-    expect(inserted.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 298_000);
-    expect(inserted.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 302_000);
+    expect(inserted.expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + 298_000,
+    );
+    expect(inserted.expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 302_000,
+    );
     expect(res).toEqual({ expiresIn: 300 });
   });
 
@@ -84,7 +84,9 @@ describe('OtpService.request (F11)', () => {
     expect(err.details.retryAfter).toBe(42);
     // truy vấn cooldown theo SĐT ĐÃ chuẩn hóa trong cửa sổ 60 giây
     expect(otpCodes.query).toHaveBeenCalledWith(
-      expect.stringContaining('created_at > now() - ($2 || \' seconds\')::interval'),
+      expect.stringContaining(
+        "created_at > now() - ($2 || ' seconds')::interval",
+      ),
       ['84901234567', '60'],
     );
     expect(otpCodes.insert).not.toHaveBeenCalled();
@@ -174,7 +176,11 @@ describe('OtpService.peekOtp + recordFailure (F11)', () => {
     auditService as unknown as AuditService,
   );
 
-  const manager = { createQueryBuilder: vi.fn() };
+  const manager = {
+    createQueryBuilder: vi.fn(),
+    // manager.query với UPDATE trả [rows, rowCount] theo driver Postgres của TypeORM
+    query: vi.fn(async () => [[{ attempts: 1 }], 1]),
+  };
 
   /** Chuỗi query builder FOR UPDATE kết thúc bằng getOne trả về row. */
   function qbReturns(row: OtpCode | null) {
@@ -222,107 +228,137 @@ describe('OtpService.peekOtp + recordFailure (F11)', () => {
       expect(otpCodes.insert).not.toHaveBeenCalled();
     });
 
-    it('không có dòng otp cho SĐT -> { ok: false, reason: no_row }', async () => {
+    it('không có dòng otp cho SĐT -> { ok: false, reason: no_row, maxAttempts false }', async () => {
       qbReturns(null);
       const outcome = await service.peekOtp(
         manager as unknown as EntityManager,
         '84901234567',
         '123456',
       );
-      expect(outcome).toEqual({ ok: false, reason: 'no_row' });
+      expect(outcome).toEqual({
+        ok: false,
+        reason: 'no_row',
+        otpId: null,
+        maxAttempts: false,
+      });
+      expect(manager.query).not.toHaveBeenCalled();
     });
 
-    it('mã sai -> { ok: false, reason: wrong_code, otpId }', async () => {
+    it('mã sai -> tăng attempts BẰNG MANAGER (còn giữ khóa) và trả maxAttempts=false', async () => {
       qbReturns(validRow());
+      manager.query.mockResolvedValue([[{ attempts: 3 }], 1]);
       vi.mocked(compare).mockResolvedValue(false as never);
       const outcome = await service.peekOtp(
         manager as unknown as EntityManager,
         '84901234567',
         '999999',
       );
-      expect(outcome).toEqual({ ok: false, reason: 'wrong_code', otpId: 'otp-1' });
+      expect(outcome).toEqual({
+        ok: false,
+        reason: 'wrong_code',
+        otpId: 'otp-1',
+        maxAttempts: false,
+      });
+      // increment phải chạy qua manager của transaction — nếu tăng sau khi
+      // nhả khóa thì request xếp hàng sau đều đọc attempts cũ (dò song song)
+      expect(manager.query).toHaveBeenCalledWith(
+        expect.stringContaining('attempts = attempts + 1'),
+        ['otp-1'],
+      );
     });
 
-    it('mã đúng nhưng hết hạn -> { ok: false, reason: expired, otpId }', async () => {
+    it('lần sai thứ 5 (bump chạm ngưỡng) -> reason max_attempts, maxAttempts=true', async () => {
+      qbReturns(validRow({ attempts: 4 }));
+      manager.query.mockResolvedValue([[{ attempts: 5 }], 1]);
+      vi.mocked(compare).mockResolvedValue(false as never);
+      const outcome = await service.peekOtp(
+        manager as unknown as EntityManager,
+        '84901234567',
+        '999999',
+      );
+      expect(outcome).toEqual({
+        ok: false,
+        reason: 'max_attempts',
+        otpId: 'otp-1',
+        maxAttempts: true,
+      });
+    });
+
+    it('mã đúng nhưng hết hạn -> tăng attempts, trả reason expired', async () => {
       qbReturns(validRow({ expiresAt: new Date(Date.now() - 1_000) }));
+      manager.query.mockResolvedValue([[{ attempts: 1 }], 1]);
       vi.mocked(compare).mockResolvedValue(true as never);
       const outcome = await service.peekOtp(
         manager as unknown as EntityManager,
         '84901234567',
         '123456',
       );
-      expect(outcome).toEqual({ ok: false, reason: 'expired', otpId: 'otp-1' });
+      expect(outcome).toEqual({
+        ok: false,
+        reason: 'expired',
+        otpId: 'otp-1',
+        maxAttempts: false,
+      });
+      expect(manager.query).toHaveBeenCalled();
     });
 
-    it('mã đúng nhưng đã dùng -> { ok: false, reason: consumed, otpId }', async () => {
+    it('mã đúng nhưng đã dùng -> tăng attempts, trả reason consumed', async () => {
       qbReturns(validRow({ consumedAt: new Date(Date.now() - 5_000) }));
+      manager.query.mockResolvedValue([[{ attempts: 1 }], 1]);
       vi.mocked(compare).mockResolvedValue(true as never);
       const outcome = await service.peekOtp(
         manager as unknown as EntityManager,
         '84901234567',
         '123456',
       );
-      expect(outcome).toEqual({ ok: false, reason: 'consumed', otpId: 'otp-1' });
+      expect(outcome).toEqual({
+        ok: false,
+        reason: 'consumed',
+        otpId: 'otp-1',
+        maxAttempts: false,
+      });
     });
 
-    it('mã đã đủ 5 lần sai (attempts chạm ngưỡng) thì CHẾT cả với mã đúng, không đốt bcrypt', async () => {
+    it('mã đã đủ 5 lần sai (attempts chạm ngưỡng) thì CHẾT cả với mã đúng, không đốt bcrypt, không tăng nữa', async () => {
       qbReturns(validRow({ attempts: 5 }));
       const outcome = await service.peekOtp(
         manager as unknown as EntityManager,
         '84901234567',
         '123456',
       );
-      expect(outcome).toEqual({ ok: false, reason: 'max_attempts', otpId: 'otp-1' });
+      expect(outcome).toEqual({
+        ok: false,
+        reason: 'max_attempts',
+        otpId: 'otp-1',
+        maxAttempts: true,
+      });
       // chặn TRƯỚC bcrypt: kẻ đoán mã không được tiêu tốn CPU của hệ thống
       expect(vi.mocked(compare)).not.toHaveBeenCalled();
-      expect(otpCodes.update).not.toHaveBeenCalled();
+      expect(manager.query).not.toHaveBeenCalled();
     });
   });
 
-  describe('recordFailure — tăng attempts NGOÀI transaction, không rollback nuốt được', () => {
-    // repo.query với UPDATE trả [rows, rowCount] theo driver Postgres của TypeORM
-    const updateResult = (attempts: number) => [[{ attempts }], 1];
+  describe('recordFailure — chỉ ghi audit (increment đã nằm trong transaction)', () => {
+    it('ghi auth_otp_failed kèm phone và reason gốc', async () => {
+      await service.recordFailure('84901234567', 'wrong_code');
 
-    it('lần 5 (attempts chạm OTP_MAX_ATTEMPTS) -> maxAttempts true, audit reason max_attempts', async () => {
-      otpCodes.query.mockResolvedValue(updateResult(5));
-
-      const res = await service.recordFailure('84901234567', 'otp-1', 'wrong_code');
-
-      expect(res).toEqual({ maxAttempts: true });
-      expect(otpCodes.query).toHaveBeenCalledWith(
-        expect.stringContaining('attempts = attempts + 1'),
-        ['otp-1'],
-      );
       expect(auditService.logStandalone).toHaveBeenCalledWith(
         expect.objectContaining({
           action: AuditAction.AUTH_OTP_FAILED,
-          metadata: { phone: '84901234567', reason: 'max_attempts' },
-        }),
-      );
-    });
-
-    it('lần 1-4 -> maxAttempts false, audit giữ reason gốc', async () => {
-      otpCodes.query.mockResolvedValue(updateResult(3));
-
-      const res = await service.recordFailure('84901234567', 'otp-1', 'wrong_code');
-
-      expect(res).toEqual({ maxAttempts: false });
-      expect(auditService.logStandalone).toHaveBeenCalledWith(
-        expect.objectContaining({
           metadata: { phone: '84901234567', reason: 'wrong_code' },
         }),
       );
+      // increment không còn ở đây — đã chuyển vào peekOtp trong transaction
+      expect(otpCodes.query).not.toHaveBeenCalled();
+      expect(otpCodes.update).not.toHaveBeenCalled();
     });
 
-    it('không có dòng otp (otpId null) -> không update, vẫn ghi audit reason gốc', async () => {
-      const res = await service.recordFailure('84901234567', null, 'no_row');
+    it('reason max_attempts đi thẳng vào metadata', async () => {
+      await service.recordFailure('84901234567', 'max_attempts');
 
-      expect(res).toEqual({ maxAttempts: false });
-      expect(otpCodes.query).not.toHaveBeenCalled();
       expect(auditService.logStandalone).toHaveBeenCalledWith(
         expect.objectContaining({
-          action: AuditAction.AUTH_OTP_FAILED,
-          metadata: { phone: '84901234567', reason: 'no_row' },
+          metadata: { phone: '84901234567', reason: 'max_attempts' },
         }),
       );
     });
