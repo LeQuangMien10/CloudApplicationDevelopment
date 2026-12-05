@@ -25,7 +25,7 @@ python -m venv .venv
 .venv/Scripts/ruff check . && .venv/Scripts/ruff format --check .
 ```
 
-Trên Windows, đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt ra console.
+Trên Windows, đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt ra console. Chú thích trong `requirements*.txt` chỉ dùng ký tự ASCII, vì pip trên Windows đọc hai file này theo bảng mã của máy.
 
 Khi có dữ liệu giả lập:
 
@@ -58,17 +58,33 @@ curl localhost:8000/health
 Kịch bản ở `tests/fixtures/build_fixture.py`, gồm các trường hợp biên:
 - Mốc đầu của khung 5 phút, 24 giờ, 720 giờ được tính. Sớm hơn 1 µs thì không.
 - Giao dịch cùng thời điểm không tính cho nhau.
-- Giao dịch `failed` chỉ tính vào `tx_count_*`.
-- Giờ 23 và 0 theo giờ Việt Nam.
+- Giao dịch `failed` chỉ tính vào `tx_count_*`. Có ca riêng để thấy nếu lỡ tính `failed` vào `is_new_payee`, `recipient_fan_in_24h` hay `sender_fan_in_24h`.
+- Giờ 23 và 0 theo giờ Việt Nam, kể cả `16:59:59.999999Z` sát mốc đổi ngày.
 - Tài khoản chưa có lịch sử.
 
 Sửa kịch bản thì chạy lại `python tests/fixtures/build_fixture.py`.
 
-Đã đối chiếu tay: nạp fixture vào PostgreSQL trong một transaction rồi rollback, chạy đúng câu SQL của `FraudFeaturesService`. Kết quả: 19/19 giao dịch khớp, sai lệch lớn nhất 1,4e-14.
+Đã đối chiếu tay: nạp fixture vào PostgreSQL trong một transaction rồi rollback, chạy đúng câu SQL của `FraudFeaturesService`. Kết quả: 21/21 giao dịch khớp, sai lệch lớn nhất 1,4e-14.
 
 **Cho bước 1b (TV3):** script nạp CSV nạp được bộ `tests/fixtures/` thì thêm một e2e ở backend: nạp fixture, gọi `FraudFeaturesService.compute` cho từng giao dịch completed, so với `features_expected.csv`. Khi đó kiểm tra khớp chạy tự động trong CI.
 
+Python đọc thẳng từ CSV, còn SQL đọc từ các bảng, nên script nạp phải giữ đúng:
+- `accounts.created_at` bằng `opened_at`, cho `account_age_days`.
+- `ledger_entries.balance_after` của dòng debit bằng `balance_after_from`, cho `drain_ratio`.
+- `created_at` của giao dịch truyền dạng chuỗi vào SQL, không qua `Date` của JS, vì `Date` chỉ giữ mili giây.
+
+e2e nên nạp thêm một giao dịch `deposit` vào tài khoản của MAIN ngay trước MAIN. CSV không có cột `type` nên phía Python không kiểm tra được bộ lọc `type = 'transfer'` của câu SQL; đặc trưng của MAIN phải không đổi.
+
 ## Cho bước 5 và 6
 
-- **Worker (TV3):** trong docker compose đặt `SCORING_URL=http://scoring:8000`, gọi `POST /score` với đúng thứ tự và tên trong `FRAUD_FEATURE_NAMES`. Trước khi có compose, chạy container như trên rồi đặt `SCORING_URL=http://localhost:8000`.
-- **Docker compose (TV5):** service `scoring` build từ `./ai`. **Không mở cổng ra ngoài**, kể cả `127.0.0.1`, vì chỉ worker gọi trong mạng nội bộ. Healthcheck có sẵn trong image.
+**Worker (TV3):**
+- Trong docker compose đặt `SCORING_URL=http://scoring:8000`. Trước khi có compose, chạy container như trên rồi đặt `SCORING_URL=http://localhost:8000`.
+- Body của `POST /score` có **đúng 12 trường**, tên theo `FRAUD_FEATURE_NAMES`, giá trị là số trong JSON. Ví dụ request, response ở [ai.md mục 7](../docs/phase2/ai.md).
+  - Gửi thêm trường khác, ví dụ `transactionId` hay `completedCount30d`, thì nhận `422`.
+  - Số gửi dạng chuỗi cũng bị `422`. Driver `pg` của Node trả `bigint` và `numeric` dạng chuỗi, mà `count(*)` là `bigint`. Câu SQL của `FraudFeaturesService` đúng nhờ các phép ép `::int`, bỏ một phép ép là mọi sự kiện đều `422`.
+- Body của `422` có dạng `{"detail": [{"type", "loc", "msg", "input", ...}]}`. Ghi `detail` vào log mức `error` (ai.md mục 7), sự kiện vẫn `done`.
+
+**Docker compose (TV5):**
+- Service `scoring` build từ `./ai`. Healthcheck có sẵn trong image.
+- **Không mở cổng ra ngoài**, kể cả `127.0.0.1`, vì chỉ worker gọi trong mạng nội bộ.
+- Worker **không** khai báo `depends_on` với `condition: service_healthy` cho `scoring`. Nếu khai báo, tắt dịch vụ chấm điểm thì worker không khởi động được, trái với điều kiện "tắt dịch vụ thì worker vẫn gắn cờ bằng luật" ở ai.md mục 12.
