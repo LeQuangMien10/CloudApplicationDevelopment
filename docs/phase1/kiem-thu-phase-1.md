@@ -144,6 +144,18 @@ Chạy với `OTP_SANDBOX=true` trong `.env` để Swagger đọc được mã t
 | 5f.9 | Auditor `GET /api/audit-logs?action=auth_otp_failed` | Có dòng kèm `metadata.reason` = `max_attempts` cho SĐT của 5f.7, không có mã OTP trong metadata | [ ] | |
 | 5f.10 | Đặt `SMS_PROVIDER=sns` (provider chưa có adapter) rồi khởi động backend | Backend không khởi động, log lỗi rõ ràng (fail-fast, không tưởng rằng đã gửi SMS) | [ ] | Làm xong nhớ trả `SMS_PROVIDER=console` |
 
+## 5g. Đăng nhập bằng email hoặc số điện thoại (F12, làm bằng Swagger)
+
+| # | Thao tác | Kết quả mong đợi | Đạt | Ghi chú |
+|---|---|---|---|---|
+| 5g.1 | Đăng nhập staff `operator@bank.local` + `Staff@123` (field `identifier`) | `200` có `accessToken`, `/auth/me` trả `phone: null` | [ ] | |
+| 5g.2 | Đăng nhập khách seed `0901234567` + `Password@123` | `200`, `/auth/me` trả `phone: "84901234567"` (đã chuẩn hóa) | [ ] | |
+| 5g.3 | Đăng nhập `+84901234567` và `84 901 234 567` | Cùng `200` — mọi định dạng là một tài khoản | [ ] | |
+| 5g.4 | Sai mật khẩu | `401 INVALID_CREDENTIALS` message "Email, số điện thoại hoặc mật khẩu không đúng" | [ ] | |
+| 5g.5 | Sai mật khẩu 5 lần bằng SĐT (trộn định dạng `090...` và `+84...`) | Lần 6 (đúng mật khẩu) vẫn `423 LOGIN_TEMPORARILY_LOCKED` — đổi định dạng không né khóa | [ ] | |
+| 5g.6 | Auditor `GET /api/audit-logs?action=auth_login_locked` | `metadata.identifier` là SĐT đã chuẩn hóa (không còn khóa `metadata.email`) | [ ] | |
+| 5g.7 | Đăng nhập identifier `ab` (2 ký tự) | `400 VALIDATION_ERROR` (identifier tối thiểu 3 ký tự) | [ ] | |
+
 ## 6. Toàn vẹn dữ liệu và kỹ thuật
 
 Chạy bằng `docker compose exec db psql -U bank -d banking -c "<câu SQL>"`.

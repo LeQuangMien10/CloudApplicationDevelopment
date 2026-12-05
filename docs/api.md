@@ -110,16 +110,18 @@ Mã OTP 6 số, gửi qua SMS, hạn 5 phút, dùng một lần, sai 5 lần th�
 
 SĐT chấp nhận dạng `0901...`, `+84901...` hoặc `84901...`, hệ thống chuẩn hóa về E.164 không dấu (11 chữ số, ví dụ `84901234567`). Email không gửi thì response trả `"email": null`; có gửi thì chuyển về chữ thường, chỉ lưu hồ sơ (không dùng đăng nhập — đường đăng nhập bằng SĐT làm ở F12). Mật khẩu ít nhất 8 ký tự, có cả chữ và số. Tạo user + tài khoản VND số dư 0 trong cùng DB transaction với việc đánh dấu mã OTP đã dùng.
 
-**`POST /api/auth/login`** → `200`
+**`POST /api/auth/login`** → `200` (F12: đổi DTO — `identifier` là email **hoặc** SĐT)
 
 ```json
-// request
-{ "email": "an@example.com", "password": "Password@123" }
+// request — staff đăng nhập bằng email như cũ; khách dùng SĐT dạng 0901.../84901...
+{ "identifier": "an@example.com", "password": "Password@123" }
 // response
 { "accessToken": "<jwt>", "expiresIn": 900 }
 ```
 
-Rate limit và khóa đăng nhập (F9):
+Chứa `@` → tra cứu theo email (chữ thường); không → chuẩn hóa SĐT về E.164 rồi tra cứu theo `phone`. Không dùng OTP lúc đăng nhập. Khóa đăng nhập sai của F9 đếm theo **identifier đã chuẩn hóa** — `0901234567` và `+84901234567` là một bucket, đổi định dạng không né được khóa.
+
+Rate limit và khóa đăng nhập (F9, F12):
 
 | Ngưỡng | Giá trị mặc định | Đếm theo | Đổi bằng env |
 |---|---|---|---|
@@ -139,8 +141,10 @@ Rate limit và khóa đăng nhập (F9):
 **`GET /api/auth/me`** → `200`
 
 ```json
-{ "id": "<uuid>", "email": "an@example.com", "fullName": "Nguyễn Văn An", "role": "customer" }
+{ "id": "<uuid>", "email": "an@example.com", "phone": "84901234567", "fullName": "Nguyễn Văn An", "role": "customer" }
 ```
+
+F11/F12: `email` là `null` với khách đăng ký không nhập email; `phone` là `null` với staff và khách chỉ có email.
 
 **`GET /api/accounts/lookup/100000000002`** → `200`. Màn hình chuyển khoản dùng để hiện tên người nhận. Chỉ trả 3 trường dưới đây, không trả số dư hay email. Số tài khoản không đủ 12 chữ số trả `400 VALIDATION_ERROR`. Không tồn tại hoặc là tài khoản hệ thống `000000000000` thì trả `404 TARGET_ACCOUNT_NOT_FOUND`.
 
@@ -304,7 +308,7 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | Chuyển tiền thiếu header `Idempotency-Key` (TV3) |
 | 400 | `OTP_INVALID` | Mã OTP sai, đã dùng hoặc hết hạn — một mã lỗi chung, không tiết lộ chi tiết (F11) |
 | 401 | `UNAUTHORIZED` | Thiếu token, token sai hoặc hết hạn |
-| 401 | `INVALID_CREDENTIALS` | Sai email hoặc mật khẩu (không phân biệt để tránh dò email) |
+| 401 | `INVALID_CREDENTIALS` | Sai email/số điện thoại hoặc mật khẩu (không phân biệt để tránh dò tài khoản, F12) |
 | 401 | `USER_LOCKED` | User bị khóa, kể cả khi dùng token cấp trước đó |
 | 403 | `FORBIDDEN` | Đã đăng nhập nhưng không đủ quyền |
 | 404 | `USER_NOT_FOUND` | Admin thao tác trên user không tồn tại |
