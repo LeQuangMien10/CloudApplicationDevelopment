@@ -62,7 +62,6 @@ describe('AuthService', () => {
         accountNumber: '123456789012',
       });
       otpService.peekOtp.mockResolvedValue({ ok: true, otpId: 'otp-1' });
-      otpService.recordFailure.mockResolvedValue({ maxAttempts: false });
     });
 
     it('tạo user + account trong 1 transaction, xác minh OTP, đánh dấu mã đã dùng, không trả passwordHash', async () => {
@@ -84,11 +83,9 @@ describe('AuthService', () => {
         manager,
         'user-1',
       );
-      expect(manager.update).toHaveBeenCalledWith(
-        expect.anything(),
-        'otp-1',
-        { consumedAt: expect.any(Date) },
-      );
+      expect(manager.update).toHaveBeenCalledWith(expect.anything(), 'otp-1', {
+        consumedAt: expect.any(Date),
+      });
       // audit log ghi trong cùng transaction với thao tác tạo user
       expect(auditService.log).toHaveBeenCalledWith(
         manager,
@@ -133,11 +130,12 @@ describe('AuthService', () => {
       );
     });
 
-    it('mã sai -> recordFailure NGOÀI transaction rồi 400 OTP_INVALID; đúng 5 lần -> 423', async () => {
+    it('mã sai -> increment đã trong transaction, recordFailure chỉ ghi audit, rồi 400; chạm ngưỡng -> 423', async () => {
       otpService.peekOtp.mockResolvedValue({
         ok: false,
         reason: 'wrong_code',
         otpId: 'otp-1',
+        maxAttempts: false,
       });
 
       const err = await service.register(dto).then(
@@ -148,15 +146,19 @@ describe('AuthService', () => {
       expect(err).toBeInstanceOf(AppException);
       expect(err.code).toBe('OTP_INVALID');
       expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
-      // bộ đếm tăng NGOÀI transaction: rollback của luồng lỗi không nuốt mất attempts
+      // increment nằm trong transaction (peekOtp), recordFailure chỉ ghi audit
       expect(otpService.recordFailure).toHaveBeenCalledWith(
         '84901234567',
-        'otp-1',
         'wrong_code',
       );
       expect(manager.insert).not.toHaveBeenCalled();
 
-      otpService.recordFailure.mockResolvedValue({ maxAttempts: true });
+      otpService.peekOtp.mockResolvedValue({
+        ok: false,
+        reason: 'max_attempts',
+        otpId: 'otp-1',
+        maxAttempts: true,
+      });
       const locked = await service.register(dto).then(
         () => null,
         (e) => e,
@@ -166,8 +168,13 @@ describe('AuthService', () => {
       expect(locked.getStatus()).toBe(423);
     });
 
-    it('không có dòng otp (no_row) -> recordFailure với otpId null, vẫn 400 OTP_INVALID', async () => {
-      otpService.peekOtp.mockResolvedValue({ ok: false, reason: 'no_row' });
+    it('không có dòng otp (no_row) -> vẫn 400 OTP_INVALID và ghi audit', async () => {
+      otpService.peekOtp.mockResolvedValue({
+        ok: false,
+        reason: 'no_row',
+        otpId: null,
+        maxAttempts: false,
+      });
 
       const err = await service.register(dto).then(
         () => null,
@@ -178,7 +185,6 @@ describe('AuthService', () => {
       expect(err.code).toBe('OTP_INVALID');
       expect(otpService.recordFailure).toHaveBeenCalledWith(
         '84901234567',
-        null,
         'no_row',
       );
     });

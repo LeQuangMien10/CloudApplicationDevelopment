@@ -27,7 +27,7 @@ npm run migration:run             # tạo bảng
 npm run db:app-user               # tạo DB user cho backend (bank_app)
 npm run seed                      # dữ liệu mẫu
 npm run start:dev                 # http://localhost:3000/api
-npm run start:worker              # worker xử lý outbox, chạy ở terminal khác (không bắt buộc)
+npm run start:worker              # worker: outbox, đối soát mỗi ngày, quét giao dịch treo; chạy ở terminal khác (không bắt buộc)
 ```
 
 Swagger: http://localhost:3000/api/docs

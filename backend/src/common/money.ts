@@ -15,7 +15,15 @@ export const DEFAULT_CURRENCY = 'VND';
  * ví dụ "0001000.5" → "1000.50", "1000" → "1000.00". Tính bằng BigInt, không qua number.
  */
 export function normalizeAmount(amount: string): string {
-  const [whole, fraction = ''] = amount.split('.');
-  const minorUnits = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+  const minorUnits = toMinorUnits(amount);
   return `${minorUnits / 100n}.${(minorUnits % 100n).toString().padStart(2, '0')}`;
+}
+
+/**
+ * Số tiền dạng chuỗi (đã qua AMOUNT_REGEX hoặc do DB trả về) đổi sang đơn vị nhỏ nhất
+ * (1/100), ví dụ "1000.5" → 100050n. Dùng để so sánh số tiền mà không qua number.
+ */
+export function toMinorUnits(amount: string): bigint {
+  const [whole, fraction = ''] = amount.split('.');
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
 }

@@ -109,6 +109,39 @@ describe('Đăng ký bằng SĐT kèm OTP (F11, e2e)', () => {
     expect(sixth.body.code).toBe('OTP_ATTEMPTS_EXCEEDED');
   });
 
+  it('gửi song song 10 mã sai -> đúng 4 lần 400, 6 lần 423, attempts dừng ở 5; mã đúng sau đó vẫn chặn', async () => {
+    // Tăng attempts phải diễn ra TRONG transaction đang giữ FOR UPDATE: nếu
+    // tăng sau khi nhả khóa, mọi request trong hàng đợi đều đọc attempts cũ
+    // và đều được so khớp mã — dò song song né được giới hạn 5 lần
+    const phone = uniquePhone();
+    const otp = await requestOtp(phone).expect(200);
+    const payload = {
+      fullName: 'Đoán Song Song',
+      phone,
+      password: 'Password@123',
+      otpCode: '777777',
+    };
+
+    const statuses = (
+      await Promise.all(Array.from({ length: 10 }, () => register(payload)))
+    ).map((r) => r.status);
+    expect(statuses.filter((s) => s === 400).length).toBe(4);
+    expect(statuses.filter((s) => s === 423).length).toBe(6);
+
+    // mã đúng gửi sau đợt song song vẫn bị chặn
+    const correct = await register({
+      ...payload,
+      otpCode: otp.body.debugCode,
+    }).expect(423);
+    expect(correct.body.code).toBe('OTP_ATTEMPTS_EXCEEDED');
+
+    const rows = await owner.query(
+      `SELECT attempts FROM otp_codes WHERE phone = $1 ORDER BY created_at DESC LIMIT 1`,
+      [phone],
+    );
+    expect(Number(rows[0].attempts)).toBe(5);
+  });
+
   it('mã hết hạn -> 400 OTP_INVALID', async () => {
     const phone = uniquePhone();
     const otp = await requestOtp(phone).expect(200);
