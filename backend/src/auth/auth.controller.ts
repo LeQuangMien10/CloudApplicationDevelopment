@@ -56,7 +56,10 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(LoginThrottlerGuard)
   @SkipThrottle({ 'otp-ip': true })
-  @ApiOperation({ summary: 'Đăng nhập bằng email + mật khẩu, trả JWT' })
+  @ApiOperation({
+    summary:
+      'Đăng nhập bằng email (staff) hoặc số điện thoại (khách) + mật khẩu, trả JWT (F12)',
+  })
   @ApiResponse({ status: 200, type: LoginResponseDto })
   @ApiResponse({
     status: 401,
@@ -65,7 +68,7 @@ export class AuthController {
   @ApiResponse({
     status: 423,
     description:
-      'LOGIN_TEMPORARILY_LOCKED: sai mật khẩu đủ 5 lần trong 15 phút (F9), kèm details.retryAfter',
+      'LOGIN_TEMPORARILY_LOCKED: sai mật khẩu đủ 5 lần trong 15 phút theo identifier đã chuẩn hóa (F9/F12), kèm details.retryAfter',
   })
   @ApiResponse({
     status: 429,
