@@ -8,7 +8,7 @@ export interface ThrottlerTrack {
 }
 
 /**
- * Mọi ngưỡng rate limit của hệ thống khai báo ở đây (F9; F11 thêm otpIp, otpPhone).
+ * Mọi ngưỡng rate limit của hệ thống khai báo ở đây (F9; F11 thêm otpIp).
  * limit là hàm để đọc env lúc request, không lúc import — e2e đặt env trong beforeAll.
  */
 export const RATE_LIMIT_TRACKS = {

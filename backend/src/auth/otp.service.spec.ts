@@ -8,7 +8,6 @@ import {
 import { AuditAction } from '../audit/entities/audit-log.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AppException } from '../common/exceptions/app.exception.js';
-import { SMS_SENDER } from '../common/sms/sms.module.js';
 import type { SmsSender } from '../common/sms/sms-sender.interface.js';
 import { User } from '../users/entities/user.entity.js';
 import { UsersService } from '../users/users.service.js';
@@ -267,7 +266,7 @@ describe('OtpService.peekOtp + recordFailure (F11)', () => {
     });
 
     it('mã đã đủ 5 lần sai (attempts chạm ngưỡng) thì CHẾT cả với mã đúng, không đốt bcrypt', async () => {
-      const qb = qbReturns(validRow({ attempts: 5 }));
+      qbReturns(validRow({ attempts: 5 }));
       const outcome = await service.peekOtp(
         manager as unknown as EntityManager,
         '84901234567',

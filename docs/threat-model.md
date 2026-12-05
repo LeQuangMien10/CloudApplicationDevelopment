@@ -182,6 +182,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 
 **Khoảng trống còn lại:**
 - Cooldown 60 giây theo SĐT kiểm tra **trong DB** (`otp_codes`) nên sống qua restart và chạy nhiều backend dùng chung một cửa sổ; riêng bộ đếm throttle theo IP vẫn nằm trong bộ nhớ throttler — restart container là mất, chấp nhận với một máy chủ (cùng khoảng trống với bộ đếm F9).
+- Cooldown là check-then-insert (TOCTOU): hai request đồng thời cùng SĐT từ IP khác nhau có thể đều qua check và cấp 2 SMS. Throttle IP (5 lần/phút) giới hạn phần nào; nếu sau này chạy nhiều backend thật thì cân nhắc khóa ứng dụng hoặc unique constraint theo cửa sổ.
 - Dò SĐT toàn cục qua nhiều mã khác nhau vẫn khả thi hơn so với silent-drop (trả 200 như gửi thật); chưa làm vì đổi trải nghiệm người dùng thật.
 - Khi bật SMS provider thật phải có cap chi phí cho SMS pumping — đây là lý do adapter provider thật nằm ngoài F11.
 

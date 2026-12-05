@@ -6,8 +6,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * consumed_at) nên GRANT có UPDATE, không cấp DELETE — dòng cũ vô hại vì mọi
  * truy vấn lọc theo expires_at/consumed_at.
  */
-export class AddPhoneAndOtpCodes1761000000000 implements MigrationInterface {
-  name = 'AddPhoneAndOtpCodes1761000000000';
+export class AddPhoneAndOtpCodes1761100000000 implements MigrationInterface {
+  name = 'AddPhoneAndOtpCodes1761100000000';
 
   public async up(q: QueryRunner): Promise<void> {
     await q.query(`ALTER TABLE users ADD COLUMN phone varchar(15)`);
