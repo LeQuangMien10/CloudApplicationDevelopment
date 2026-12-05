@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# Sinh lại khi cần, không commit (ai.md mục 3.1, 6)
+data/out/
+model/
