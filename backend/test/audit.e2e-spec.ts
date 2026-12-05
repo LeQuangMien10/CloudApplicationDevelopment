@@ -41,7 +41,7 @@ describe('Audit log (F2, e2e)', () => {
   async function loginAs(email: string, password: string, expectStatus = 200) {
     const res = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password })
+      .send({ identifier: email, password })
       .expect(expectStatus);
     return res.body;
   }
@@ -78,7 +78,7 @@ describe('Audit log (F2, e2e)', () => {
     await loginAs(email, 'Sai@matkhau1', 401);
     const failed = await owner.query(
       `SELECT actor_id, metadata FROM audit_logs
-       WHERE action = $1 AND metadata->>'email' = $2
+       WHERE action = $1 AND metadata->>'identifier' = $2
          AND metadata->>'reason' = 'invalid_credentials'`,
       [AuditAction.AUTH_LOGIN_FAILED, email],
     );

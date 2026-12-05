@@ -26,7 +26,7 @@ describe('Vai trò operator, auditor (F1, e2e)', () => {
   async function loginAs(email: string, password: string) {
     const login = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password })
+      .send({ identifier: email, password })
       .expect(200);
     return login.body.accessToken as string;
   }
@@ -40,6 +40,7 @@ describe('Vai trò operator, auditor (F1, e2e)', () => {
     expect(me.body).toEqual({
       id: expect.any(String),
       email: 'operator@bank.local',
+      phone: null,
       fullName: 'Nhân viên vận hành',
       role: 'operator',
     });
@@ -54,6 +55,7 @@ describe('Vai trò operator, auditor (F1, e2e)', () => {
     expect(me.body).toEqual({
       id: expect.any(String),
       email: 'auditor@bank.local',
+      phone: null,
       fullName: 'Kiểm toán viên',
       role: 'auditor',
     });

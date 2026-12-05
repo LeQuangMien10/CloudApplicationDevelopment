@@ -45,7 +45,7 @@ describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
   function login(email: string, password: string) {
     return request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password });
+      .send({ identifier: email, password });
   }
 
   it('sai 5 lần trong 15 phút -> đăng nhập đúng mật khẩu cũng 423 LOGIN_TEMPORARILY_LOCKED kèm retryAfter và audit log', async () => {
@@ -64,7 +64,7 @@ describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
 
     const logs = await owner.query(
       `SELECT metadata FROM audit_logs WHERE action = 'auth_login_locked'
-       AND metadata->>'email' = $1`,
+       AND metadata->>'identifier' = $1`,
       [email],
     );
     expect(logs.length).toBe(1);

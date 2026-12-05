@@ -31,7 +31,7 @@ describe('Operator/Auditor tra cứu tài khoản theo số tài khoản (Issue 
   async function loginAs(email: string, password: string) {
     const res = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password })
+      .send({ identifier: email, password })
       .expect(200);
     return res.body.accessToken as string;
   }
