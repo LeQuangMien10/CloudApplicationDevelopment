@@ -43,6 +43,8 @@ ACCOUNTS = [
     ("E", "student", datetime(2026, 9, 1, tzinfo=UTC), "5000000.00"),
     ("F", "mule", datetime(2026, 9, 1, tzinfo=UTC), "1000000.00"),
     ("M", "student", datetime(2026, 11, 1, tzinfo=UTC), "2000000.00"),
+    ("X", "merchant", datetime(2026, 9, 1, tzinfo=UTC), "0.00"),
+    ("H", "student", datetime(2026, 9, 1, tzinfo=UTC), "100000.00"),
 ]
 
 # Mã ngắn, gửi, nhận, số tiền, thời điểm, nhãn bất thường. Trạng thái do số dư quyết định.
@@ -67,6 +69,12 @@ EVENTS = [
     ("MAIN", "A", "F", "9500000.00", TM, ("ACCOUNT_DRAIN", "G01")),
     ("T18", "A", "B", "10000.00", TM + timedelta(seconds=1), None),  # sau MAIN
     ("T19", "B", "C", "20000.00", datetime(2026, 11, 20, 17, tzinfo=UTC), None),  # 0 giờ VN
+    # Giao dịch failed không làm người nhận hết "mới", không tính vào fan-in của người nhận
+    ("T20", "E", "X", "20000000.00", TM - timedelta(hours=6), None),  # không đủ số dư: failed
+    ("T21", "E", "X", "100000.00", TM - timedelta(hours=5), None),  # X vẫn là người nhận mới
+    # Giao dịch failed vào A không tính vào sender_fan_in_24h của các giao dịch A gửi sau đó
+    ("T22", "H", "A", "5000000.00", TM - timedelta(hours=2), None),  # không đủ số dư: failed
+    ("T23", "C", "D", "10000.00", datetime(2026, 11, 20, 16, 59, 59, 999999, tzinfo=UTC), None),
 ]
 
 

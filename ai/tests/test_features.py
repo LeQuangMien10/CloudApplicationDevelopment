@@ -103,9 +103,31 @@ def test_0_gio_viet_nam(rows):
     assert f["hour_cos"] == 1.0
 
 
+def test_23_gio_viet_nam_sat_moc_doi_ngay(rows):
+    # 16:59:59.999999Z vẫn là 23 giờ Việt Nam, 17:00:00Z (T19) mới là 0 giờ
+    f = rows[tx_id("T23")].features
+    assert f["hour_sin"] == pytest.approx(math.sin(2 * math.pi * 23 / 24))
+    assert f["hour_cos"] == pytest.approx(math.cos(2 * math.pi * 23 / 24))
+
+
 def test_giao_dich_failed_khong_duoc_cham(rows):
-    assert tx_id("T16") not in rows
-    assert len(rows) == 19
+    for code in ("T16", "T20", "T22"):
+        assert tx_id(code) not in rows
+    assert len(rows) == 21
+
+
+def test_failed_khong_lam_nguoi_nhan_het_moi(rows):
+    # T20 E→X failed rồi T21 E→X completed: X vẫn là người nhận mới. tx_count_24h vẫn đếm
+    # T20, cùng T05 (E→F, 19 giờ trước). Không ai chuyển thành công vào X nên fan-in bằng 0
+    f = rows[tx_id("T21")].features
+    assert f["is_new_payee"] == 1
+    assert f["tx_count_24h"] == 2
+    assert f["recipient_fan_in_24h"] == 0
+
+
+def test_failed_vao_nguoi_gui_khong_tinh_fan_in(rows):
+    # T22 H→A failed lúc 2 giờ trước MAIN. Chỉ B chuyển thành công vào A trong 24 giờ
+    assert rows[tx_id("MAIN")].features["sender_fan_in_24h"] == 1
 
 
 def test_khop_file_ky_vong(rows):
