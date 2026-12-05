@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import warnings
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -77,6 +78,13 @@ def choose_threshold(
         raise ValueError("Cần ít nhất một dòng bình thường để chọn ngưỡng")
     ordered = np.sort(normal_scores)[::-1]
     k = math.floor(max_fp_rate * ordered.size)
+    if k == 0:
+        warnings.warn(
+            f"Chỉ có {ordered.size} dòng bình thường để chọn ngưỡng, cần ít nhất "
+            f"{math.ceil(1 / max_fp_rate)}. Ngưỡng nằm trên điểm lớn nhất, "
+            "model gần như không gắn cờ giao dịch nào",
+            stacklevel=2,
+        )
     return float(np.nextafter(ordered[k], np.inf))
 
 

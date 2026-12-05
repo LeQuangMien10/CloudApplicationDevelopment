@@ -73,6 +73,11 @@ def test_chon_nguong_khong_qua_5_tren_1000():
     assert (scores >= np.sort(scores)[::-1][50]).sum() > 50
 
 
+def test_canh_bao_khi_qua_it_dong_chon_nguong():
+    with pytest.warns(UserWarning, match="dòng bình thường để chọn ngưỡng"):
+        choose_threshold(np.random.default_rng(2).random(199))
+
+
 def test_chon_nguong_khi_diem_trung_nhau():
     scores = np.array([0.9] * 10 + [0.1] * 990)
     threshold = choose_threshold(scores)

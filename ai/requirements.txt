@@ -1,9 +1,10 @@
-# Thư viện chạy dịch vụ và huấn luyện, phiên bản cố định (docs/phase2/ai.md mục 11)
+# Pinned dependencies for the scoring service and training (docs/phase2/ai.md section 11).
+# Keep comments ASCII: pip on Windows reads this file with the locale encoding.
 fastapi==0.115.12
 uvicorn==0.34.2
 pydantic==2.11.4
 numpy==2.2.5
 scikit-learn==1.6.1
 joblib==1.4.2
-# zoneinfo trên Windows cần dữ liệu múi giờ
+# zoneinfo needs time zone data on Windows
 tzdata==2025.2
