@@ -73,7 +73,7 @@ Khung nét đứt là thành phần dự kiến.
 | ④ | Ứng dụng API | Toàn bộ nghiệp vụ, chia module theo capability. Không giữ trạng thái giữa các request | Có |
 | ⑤ | Database giao dịch | Nguồn dữ liệu duy nhất, đảm bảo ACID. Kiêm hàng đợi sự kiện (bảng outbox), không dùng message broker riêng | Có |
 | ⑥ | Worker | Process riêng, cùng codebase với API, không mở HTTP. Lấy sự kiện từ outbox, chạy việc định kỳ | Có: vòng xử lý outbox, handler luật bất thường (F6), đối soát mỗi ngày và quét giao dịch treo mỗi 5 phút (F7). Chưa gọi dịch vụ chấm điểm |
-| ⑦ | Dịch vụ chấm điểm rủi ro | Chấm điểm giao dịch bằng mô hình học máy, chỉ để gắn cờ | Dự kiến tuần 11 |
+| ⑦ | Dịch vụ chấm điểm rủi ro | Chấm điểm giao dịch bằng mô hình học máy, chỉ để gắn cờ | Có image, chạy với model tạm. Chưa có trong docker compose, worker chưa gọi |
 | ⑧ | Dịch vụ email | Gửi cảnh báo giao dịch bị gắn cờ tới Operator, Auditor, Admin | Dự kiến, chờ phân công |
 | ⑨ | Kho backup | Lưu bản sao database ở ngoài máy chủ | Dự kiến tuần 9 |
 | ⑩ | Giám sát | Dashboard 4 golden signals, SLO, cảnh báo | Dự kiến tuần 10 |
