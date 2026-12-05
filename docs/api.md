@@ -80,20 +80,35 @@ await this.auditService.logStandalone({ action: AuditAction.AUTH_LOGIN_FAILED, .
 
 `requestId` và `ip` được `AuditService` tự lấy từ request context (AsyncLocalStorage do `RequestIdMiddleware` gắn), không cần truyền tham số. Thêm action mới trong enum `AuditAction` của `src/audit/entities/audit-log.entity.ts`.
 
-Danh sách action hiện có: `auth_register`, `auth_login_success`, `auth_login_failed`, `auth_login_locked` (F9), `user_locked`, `user_unlocked`, `account_frozen` (F3), `account_unfrozen` (F3), `transfer_completed`, `transfer_failed` (F4), `reconciliation_run` (F7), `transaction_timed_out` (job quét giao dịch treo, `actorRole` là `system`). Nhật bổ sung `fraud_flag_reviewed` (F6).
+Danh sách action hiện có: `auth_register`, `auth_otp_requested`, `auth_otp_failed`, `auth_otp_verified` (F11), `auth_login_success`, `auth_login_failed`, `auth_login_locked` (F9), `user_locked`, `user_unlocked`, `account_frozen` (F3), `account_unfrozen` (F3), `transfer_completed`, `transfer_failed` (F4), `reconciliation_run` (F7), `transaction_timed_out` (job quét giao dịch treo, `actorRole` là `system`). Nhật bổ sung `fraud_flag_reviewed` (F6).
+
+**Đăng ký và đăng nhập bằng SĐT (F11, TV2):** khách đăng ký bằng số điện thoại qua 2 bước — xin mã OTP qua SMS (`POST /api/auth/otp/request`), rồi đăng ký kèm mã (`POST /api/auth/register`). Email khách trở thành thông tin hồ sơ tùy chọn. Kênh SMS qua interface `SmsSender` (`src/common/sms/`), dev in ra console; `OTP_SANDBOX=true` trả mã trong response để test — chỉ hợp lệ khi `SMS_PROVIDER=console` (đặt khác thì fail-fast lúc khởi động).
 
 ## Request và response
 
-**`POST /api/auth/register`** → `201`
+**`POST /api/auth/otp/request`** → `200` (F11, công khai)
 
 ```json
 // request
-{ "fullName": "Nguyễn Văn An", "email": "an@example.com", "password": "Password@123" }
-// response
-{ "id": "<uuid>", "fullName": "Nguyễn Văn An", "email": "an@example.com", "accountNumber": "123456789012" }
+{ "phone": "0901234567" }
+// response (OTP_SANDBOX=true)
+{ "expiresIn": 300, "debugCode": "123456" }
+// response (môi trường thật — không bao giờ trả mã)
+{ "expiresIn": 300 }
 ```
 
-Mật khẩu ít nhất 8 ký tự, có cả chữ và số. Email được chuyển về chữ thường.
+Mã OTP 6 số, gửi qua SMS, hạn 5 phút, dùng một lần, sai 5 lần thì vô hiệu (`423`). Xin lại mã phải cách 60 giây theo SĐT và bị giới hạn theo IP (`429`, `RATE_LIMIT_OTP_PER_MIN`, mặc định 5 lần/phút). SĐT đã đăng ký → `409 PHONE_ALREADY_EXISTS`. Tin nhắn SMS dạng `Ma OTP: 123456, hieu luc 5 phut`.
+
+**`POST /api/auth/register`** → `201` (F11: đổi contract — bắt buộc `phone` + `otpCode`, `email` tùy chọn)
+
+```json
+// request
+{ "fullName": "Nguyễn Văn An", "phone": "0901234567", "otpCode": "123456", "email": "an@example.com", "password": "Password@123" }
+// response
+{ "id": "<uuid>", "fullName": "Nguyễn Văn An", "phone": "84901234567", "email": "an@example.com", "accountNumber": "123456789012" }
+```
+
+SĐT chấp nhận dạng `0901...`, `+84901...` hoặc `84901...`, hệ thống chuẩn hóa về E.164 không dấu (11 chữ số, ví dụ `84901234567`). Email không gửi thì response trả `"email": null`; có gửi thì chuyển về chữ thường, chỉ lưu hồ sơ (không dùng đăng nhập — đường đăng nhập bằng SĐT làm ở F12). Mật khẩu ít nhất 8 ký tự, có cả chữ và số. Tạo user + tài khoản VND số dư 0 trong cùng DB transaction với việc đánh dấu mã OTP đã dùng.
 
 **`POST /api/auth/login`** → `200`
 
@@ -110,6 +125,8 @@ Rate limit và khóa đăng nhập (F9):
 |---|---|---|---|
 | Đăng nhập | 5 lần/phút | IP | `RATE_LIMIT_LOGIN_PER_MIN` |
 | Chuyển khoản | 30 lần/phút | user | `RATE_LIMIT_TRANSFER_PER_MIN` |
+| Xin mã OTP | 5 lần/phút | IP | `RATE_LIMIT_OTP_PER_MIN` |
+| Đăng ký (F11) | 5 lần/phút | IP (bucket riêng của register, cùng env với xin mã) | `RATE_LIMIT_OTP_PER_MIN` |
 | Khóa đăng nhập | sai 5 lần trong 15 phút | email | hằng số trong `login-attempts.service.ts` |
 
 - Vượt ngưỡng rate limit → `429 RATE_LIMITED`, kèm `details.retryAfter` (giây):
@@ -285,6 +302,7 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, `details` liệt kê từng lỗi. Gồm cả `amount` vượt 16 chữ số phần nguyên (tối đa `9999999999999999.99`) và `Idempotency-Key` dài quá 64 ký tự |
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | Chuyển tiền thiếu header `Idempotency-Key` (TV3) |
+| 400 | `OTP_INVALID` | Mã OTP sai, đã dùng hoặc hết hạn — một mã lỗi chung, không tiết lộ chi tiết (F11) |
 | 401 | `UNAUTHORIZED` | Thiếu token, token sai hoặc hết hạn |
 | 401 | `INVALID_CREDENTIALS` | Sai email hoặc mật khẩu (không phân biệt để tránh dò email) |
 | 401 | `USER_LOCKED` | User bị khóa, kể cả khi dùng token cấp trước đó |
@@ -295,7 +313,8 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 404 | `TARGET_ACCOUNT_NOT_FOUND` | Không có tài khoản đích với số tài khoản đã gửi (TV3); tra cứu số không tồn tại hoặc tài khoản hệ thống (TV4) |
 | 404 | `RECONCILIATION_REPORT_NOT_FOUND` | Không có báo cáo đối soát với id đã gửi (F7) |
 | 404 | `TRANSACTION_NOT_FOUND` | Giao dịch không tồn tại, hoặc không phải giao dịch của mình (TV3) |
-| 409 | `EMAIL_ALREADY_EXISTS` | Đăng ký trùng email |
+| 409 | `EMAIL_ALREADY_EXISTS` | Đăng ký trùng email (F11: email tùy chọn, chỉ lỗi khi có gửi và trùng) |
+| 409 | `PHONE_ALREADY_EXISTS` | Đăng ký trùng SĐT, hoặc xin mã OTP cho SĐT đã đăng ký (F11) |
 | 409 | `RECONCILIATION_IN_PROGRESS` | Đang có một lần đối soát khác chạy (F7) |
 | 409 | `IDEMPOTENCY_CONFLICT` | Cùng Idempotency-Key nhưng khác nội dung (TV3) |
 | 422 | `CANNOT_LOCK_SELF` | Admin tự khóa chính mình |
@@ -305,6 +324,7 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 422 | `INSUFFICIENT_FUNDS` | Số dư không đủ, có lưu giao dịch `failed` (TV3) |
 | 422 | `SAME_ACCOUNT` | Chuyển cho chính tài khoản nguồn, không lưu giao dịch `failed` (TV3) |
 | 423 | `LOGIN_TEMPORARILY_LOCKED` | Sai mật khẩu đủ 5 lần trong 15 phút, tạm khóa đến khi lần sai cũ nhất rời cửa sổ; `details.retryAfter` (giây). Kiểm tra trước khi chạy bcrypt (F9) |
-| 429 | `RATE_LIMITED` | Vượt rate limit: đăng nhập 5 lần/phút theo IP, chuyển khoản 30 lần/phút theo user; `details.retryAfter` (giây) (F9) |
+| 423 | `OTP_ATTEMPTS_EXCEEDED` | Nhập sai mã OTP đủ 5 lần, mã vô hiệu — phải xin mã mới (chờ hết cooldown 60 giây); không có `retryAfter` (F11) |
+| 429 | `RATE_LIMITED` | Vượt rate limit: đăng nhập 5 lần/phút theo IP, chuyển khoản 30 lần/phút theo user (F9), xin mã OTP và đăng ký 5 lần/phút theo IP hoặc xin mã trước khi hết cooldown 60 giây theo SĐT (F11); `details.retryAfter` (giây) |
 | 500 | `INTERNAL_ERROR` | Lỗi hệ thống, tra log bằng `requestId` |
 | 503 | `DB_UNAVAILABLE` | `/api/health` không kết nối được database (TV5) |

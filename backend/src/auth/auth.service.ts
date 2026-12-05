@@ -16,11 +16,14 @@ import {
   RegisterDto,
   RegisterResponseDto,
 } from './dto/auth.dto.js';
+import { OtpCode } from './entities/otp-code.entity.js';
+import { normalizePhone } from './phone.util.js';
 import {
   LOCKOUT_THRESHOLD,
   LOCKOUT_WINDOW_MINUTES,
   LoginAttemptsService,
 } from './login-attempts.service.js';
+import { OtpService } from './otp.service.js';
 
 const BCRYPT_COST = 12;
 
@@ -33,7 +36,7 @@ const DUMMY_HASH =
   '$2b$12$VfMBfdYr4NiKjLwVlN9R6.CLZWXNTlpZy72bsJkUYc5c0wCBYscwG';
 
 /** Phụ trách: TV2 Châu Anh
- * - register(): hash bcrypt, tạo User + Account trong 1 DB transaction
+ * - register(): xác minh OTP, tạo User + Account trong 1 DB transaction (F11)
  * - login(): so khớp mật khẩu, kiểm tra trạng thái, ký JWT { sub, role }
  * Mọi luồng đều ghi audit log (F2): register và khóa/mở user trong cùng transaction,
  * đăng nhập thất bại/thành công ghi độc lập vì không có transaction bao ngoài.
@@ -47,43 +50,90 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly auditService: AuditService,
     private readonly loginAttempts: LoginAttemptsService,
+    private readonly otpService: OtpService,
   ) {}
 
+  /**
+   * F11: đăng ký bằng SĐT sau khi xác minh OTP. Cấu trúc 2 pha: peekOtp so
+   * khớp + tăng attempts TRONG transaction (giữ FOR UPDATE, increment không
+   * bị rollback nuốt vì transaction trả kết quả rồi commit, không throw);
+   * recordFailure chỉ ghi audit sau khi commit; ném 400/423 ở ngoài.
+   */
   async register(dto: RegisterDto): Promise<RegisterResponseDto> {
+    const phone = normalizePhone(dto.phone);
+    if (!phone) {
+      throw new AppException(
+        'VALIDATION_ERROR',
+        'phone phải là số điện thoại di động Việt Nam hợp lệ',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
     // Hash TRƯỚC khi mở transaction — đừng giữ transaction chờ ~100ms hash CPU
     const passwordHash = await hash(dto.password, BCRYPT_COST);
 
+    let outcome;
     try {
-      return await this.dataSource.transaction(async (manager) => {
+      outcome = await this.dataSource.transaction(async (manager) => {
+        const peek = await this.otpService.peekOtp(manager, phone, dto.otpCode);
+        if (!peek.ok) {
+          return {
+            ok: false as const,
+            phone,
+            reason: peek.reason,
+            maxAttempts: peek.maxAttempts,
+          };
+        }
+
         const userResult = await manager.insert(User, {
           fullName: dto.fullName,
-          email: dto.email,
+          email: dto.email ?? null,
           passwordHash,
+          phone,
         });
         const userId: string = userResult.identifiers[0].id;
-
         const account = await this.accountsService.createForUser(
           manager,
           userId,
         );
 
+        await manager.update(OtpCode, peek.otpId, { consumedAt: new Date() });
+        await this.auditService.log(manager, {
+          actorId: userId,
+          actorRole: 'customer',
+          action: AuditAction.AUTH_OTP_VERIFIED,
+          targetType: 'user',
+          targetId: userId,
+          metadata: { phone },
+        });
         await this.auditService.log(manager, {
           actorId: userId,
           actorRole: 'customer',
           action: AuditAction.AUTH_REGISTER,
           targetType: 'user',
           targetId: userId,
-          metadata: { accountNumber: account.accountNumber },
+          metadata: { accountNumber: account.accountNumber, phone },
         });
 
         return {
-          id: userId,
-          fullName: dto.fullName,
-          email: dto.email,
-          accountNumber: account.accountNumber,
+          ok: true as const,
+          response: {
+            id: userId,
+            fullName: dto.fullName,
+            phone,
+            email: dto.email ?? null,
+            accountNumber: account.accountNumber,
+          },
         };
       });
     } catch (err) {
+      if (isUniqueViolation(err, 'users_phone_key')) {
+        throw new AppException(
+          'PHONE_ALREADY_EXISTS',
+          'Số điện thoại đã được sử dụng',
+          HttpStatus.CONFLICT,
+        );
+      }
       if (isUniqueViolation(err, 'users_email_key')) {
         throw new AppException(
           'EMAIL_ALREADY_EXISTS',
@@ -93,6 +143,22 @@ export class AuthService {
       }
       throw err;
     }
+
+    if (!outcome.ok) {
+      await this.otpService.recordFailure(outcome.phone, outcome.reason);
+      throw outcome.maxAttempts
+        ? new AppException(
+            'OTP_ATTEMPTS_EXCEEDED',
+            'Bạn đã nhập sai mã quá nhiều lần, hãy yêu cầu mã mới',
+            HttpStatus.LOCKED,
+          )
+        : new AppException(
+            'OTP_INVALID',
+            'Mã OTP không đúng hoặc đã hết hạn',
+            HttpStatus.BAD_REQUEST,
+          );
+    }
+    return outcome.response;
   }
 
   async login(dto: LoginDto): Promise<LoginResponseDto> {
@@ -108,7 +174,9 @@ export class AuthService {
       const retryAfter = oldestFailureAt
         ? Math.max(
             1,
-            Math.ceil((oldestFailureAt.getTime() + windowMs - Date.now()) / 1000),
+            Math.ceil(
+              (oldestFailureAt.getTime() + windowMs - Date.now()) / 1000,
+            ),
           )
         : LOCKOUT_WINDOW_MINUTES * 60;
       await this.auditService.logStandalone({

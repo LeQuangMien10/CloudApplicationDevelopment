@@ -28,6 +28,11 @@ export class UsersService {
     return this.users.findOneBy({ id });
   }
 
+  /** Tra user theo SĐT đã chuẩn hóa E.164 (F11: chặn đăng ký trùng SĐT). */
+  findByPhone(phone: string): Promise<User | null> {
+    return this.users.findOneBy({ phone });
+  }
+
   /** Danh sách user mới nhất trước. passwordHash bị ẩn sẵn bởi select:false. */
   async findPaginated(
     page: number,

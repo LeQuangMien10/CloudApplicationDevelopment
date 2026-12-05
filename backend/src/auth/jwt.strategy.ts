@@ -14,7 +14,8 @@ export interface JwtPayload {
 
 export interface RequestUser {
   id: string;
-  email: string;
+  /** F11: null với khách đăng ký bằng SĐT, không nhập email. */
+  email: string | null;
   fullName: string;
   role: UserRole;
 }

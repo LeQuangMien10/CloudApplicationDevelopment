@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
 import { openOwnerDataSource } from './support/owner-data-source.js';
+import { registerCustomer as registerCustomerVia2Steps } from './support/register-customer.js';
 
 // Cần PostgreSQL đã chạy migration + seed: npm run db:reset hoặc migration:run + seed
 describe('Operator/Auditor tra cứu tài khoản theo số tài khoản (Issue #11, e2e)', () => {
@@ -35,15 +36,11 @@ describe('Operator/Auditor tra cứu tài khoản theo số tài khoản (Issue 
     return res.body.accessToken as string;
   }
 
-  /** Đăng ký customer mới, trả số tài khoản + tên chủ tài khoản như đã đăng ký. */
+  /** Đăng ký customer mới qua 2 bước OTP, trả số tài khoản + tên chủ tài khoản. */
   async function registerCustomer(name: string) {
-    const email = `issue11-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
-    const reg = await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: name, email, password: 'Password@123' })
-      .expect(201);
+    const reg = await registerCustomerVia2Steps(app, { fullName: name });
     return {
-      accountNumber: reg.body.accountNumber as string,
+      accountNumber: reg.accountNumber,
       fullName: name,
     };
   }
@@ -92,10 +89,7 @@ describe('Operator/Auditor tra cứu tài khoản theo số tài khoản (Issue 
   it('phân quyền: customer 403 FORBIDDEN, chưa đăng nhập 401', async () => {
     const customer = await registerCustomer('Nguyễn Văn Bị Chặn');
     const email = `issue11-blocked-${Date.now()}@example.com`;
-    await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: 'Khách', email, password: 'Password@123' })
-      .expect(201);
+    await registerCustomerVia2Steps(app, { fullName: 'Khách', email });
     const customerToken = await loginAs(email, 'Password@123');
 
     const denied = await lookup(customerToken, customer.accountNumber).expect(
