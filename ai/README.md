@@ -6,8 +6,9 @@ Spec ở [docs/phase2/ai.md](../docs/phase2/ai.md). Thư mục này có phần c
 
 | # | Việc | Tình trạng |
 |---|---|---|
-| 1, 1b | Sinh dữ liệu giả lập, script nạp CSV vào DB | Chưa có (TV3) |
-| 2 | Đặc trưng offline, kiểm tra khớp với SQL | Xong `features.py` và fixture. Đã đối chiếu tay với câu SQL của F6, xem bên dưới. Còn đưa vào test tự động sau khi có bước 1b |
+| 1 | Sinh dữ liệu giả lập | Chưa có (TV3) |
+| 1b | Nạp CSV vào DB, e2e so khớp | Xong: `backend/test/support/load-ai-csv.ts`, `backend/test/ai-feature-parity.e2e-spec.ts` |
+| 2 | Đặc trưng offline, kiểm tra khớp với SQL | Xong `features.py` và fixture. Kiểm tra khớp chạy tự động trong e2e của backend, xem bên dưới |
 | 3 | Huấn luyện, chọn ngưỡng | Code xong (`train.py --features`). Chờ dữ liệu bước 1 để chạy |
 | 4 | Dịch vụ chấm điểm, Dockerfile, job CI | Xong, đang chạy với **model tạm** |
 | 7, 8 | Đánh giá, ADR 008 | Chờ bước 3. `rules.py` cho cấu hình A đã có |
@@ -66,14 +67,14 @@ Sửa kịch bản thì chạy lại `python tests/fixtures/build_fixture.py`.
 
 Đã đối chiếu tay: nạp fixture vào PostgreSQL trong một transaction rồi rollback, chạy đúng câu SQL của `FraudFeaturesService`. Kết quả: 21/21 giao dịch khớp, sai lệch lớn nhất 1,4e-14.
 
-**Cho bước 1b (TV3):** script nạp CSV nạp được bộ `tests/fixtures/` thì thêm một e2e ở backend: nạp fixture, gọi `FraudFeaturesService.compute` cho từng giao dịch completed, so với `features_expected.csv`. Khi đó kiểm tra khớp chạy tự động trong CI.
+**Chạy tự động (bước 1b):** `backend/test/ai-feature-parity.e2e-spec.ts` nạp bộ fixture bằng `backend/test/support/load-ai-csv.ts` trong một transaction rồi rollback, gọi `FraudFeaturesService.compute` cho 21 giao dịch completed và so với `features_expected.csv`. Chạy trong `npm run test:e2e` của backend, nên CI tự kiểm tra mỗi khi sửa câu SQL, `features.py` hoặc fixture. Sửa fixture thì phải commit lại cả `features_expected.csv`.
 
-Python đọc thẳng từ CSV, còn SQL đọc từ các bảng, nên script nạp phải giữ đúng:
+Python đọc thẳng từ CSV, còn SQL đọc từ các bảng, nên hàm nạp giữ đúng:
 - `accounts.created_at` bằng `opened_at`, cho `account_age_days`.
 - `ledger_entries.balance_after` của dòng debit bằng `balance_after_from`, cho `drain_ratio`.
 - `created_at` của giao dịch truyền dạng chuỗi vào SQL, không qua `Date` của JS, vì `Date` chỉ giữ mili giây.
 
-e2e nên nạp thêm một giao dịch `deposit` vào tài khoản của MAIN ngay trước MAIN. CSV không có cột `type` nên phía Python không kiểm tra được bộ lọc `type = 'transfer'` của câu SQL; đặc trưng của MAIN phải không đổi.
+e2e còn nạp thêm hai giao dịch `deposit` vào và ra khỏi tài khoản gửi của MAIN, ngay trước MAIN, rồi kiểm tra đặc trưng của MAIN không đổi. CSV không có cột `type` nên phía Python không kiểm tra được bộ lọc `type = 'transfer'` của câu SQL.
 
 ## Cho bước 5 và 6
 
