@@ -158,7 +158,7 @@ Idempotency-Key: <chuỗi ≤64 ký tự>
 { "transactionId": "<uuid>", "accountNumber": "100000000001", "amount": "500000.00", "balance": "10500000.00" }
 ```
 
-Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000` (được phép âm) trong cùng DB transaction với audit log `deposit_completed`. `amount` là chuỗi số dương, tối đa 2 chữ số thập phân; `content` tùy chọn ≤140 ký tự, lưu vào `description`. Chỉ tài khoản đích `active` mới nạp được; không nạp vào chính quỹ. Gửi lại cùng key cùng nội dung trả đúng response cũ; khác nội dung → `409 IDEMPOTENCY_CONFLICT`. Xem [frs UC1](frs/README.md).
+Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000` (được phép âm) trong cùng DB transaction với audit log `deposit_completed`. `amount` là chuỗi số dương, tối đa 2 chữ số thập phân, tối đa **1.000.000.000đ mỗi lần** (hạn mức mỗi giao dịch, chung với chuyển khoản), vượt thì `400 AMOUNT_LIMIT_EXCEEDED`; `content` tùy chọn ≤140 ký tự, lưu vào `description`. Chỉ tài khoản đích `active` mới nạp được; không nạp vào chính quỹ. Gửi lại cùng key cùng nội dung trả đúng response cũ; khác nội dung → `409 IDEMPOTENCY_CONFLICT`. Xem [frs UC1](frs/README.md).
 
 **`GET /api/accounts/lookup/100000000002`** → `200`. Màn hình chuyển khoản dùng để hiện tên người nhận. Chỉ trả 3 trường dưới đây, không trả số dư hay email. Số tài khoản không đủ 12 chữ số trả `400 VALIDATION_ERROR`. Không tồn tại hoặc là tài khoản hệ thống `000000000000` thì trả `404 TARGET_ACCOUNT_NOT_FOUND`.
 
@@ -307,6 +307,7 @@ Idempotency-Key: 6f1c2a7e-4b8d-4c55-9a51-0d6e2b7f3c11
 ```
 
 - Số tiền luôn gửi và nhận dạng **chuỗi**, tối đa 2 chữ số thập phân. Gửi dạng số sẽ bị `400 VALIDATION_ERROR`.
+- Hạn mức mỗi giao dịch **1.000.000.000đ** (chung với nạp tiền). Vượt thì `400 AMOUNT_LIMIT_EXCEEDED` kèm `details.maxAmount`, không lưu giao dịch `failed`, nên gửi lại cùng key với số tiền đúng vẫn được.
 - `description` không bắt buộc, tối đa 140 ký tự. Body có trường lạ (ví dụ `memo`) cũng bị `400`.
 - `Idempotency-Key` sinh khi mở form, tối đa 64 ký tự. Gửi lại cùng key và cùng body thì nhận lại đúng response cũ, tiền không bị trừ lần hai. Sinh key mới sau khi chuyển thành công, hoặc khi người dùng sửa nội dung lệnh.
 
@@ -361,6 +362,7 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, `details` liệt kê từng lỗi. Gồm cả `amount` vượt 16 chữ số phần nguyên (tối đa `9999999999999999.99`) và `Idempotency-Key` dài quá 64 ký tự |
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | Chuyển tiền thiếu header `Idempotency-Key` (TV3) |
+| 400 | `AMOUNT_LIMIT_EXCEEDED` | Chuyển khoản hoặc nạp tiền vượt hạn mức 1.000.000.000đ mỗi giao dịch, `details.maxAmount` là hạn mức |
 | 400 | `OTP_INVALID` | Mã OTP sai, đã dùng hoặc hết hạn — một mã lỗi chung, không tiết lộ chi tiết (F11) |
 | 401 | `UNAUTHORIZED` | Thiếu token, token sai hoặc hết hạn |
 | 401 | `INVALID_CREDENTIALS` | Sai email/số điện thoại hoặc mật khẩu (không phân biệt để tránh dò tài khoản, F12) |

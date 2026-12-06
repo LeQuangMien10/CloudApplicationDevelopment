@@ -20,7 +20,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 | 4 | Sổ cái, audit log | Người có quyền vào DB sửa, xóa để che gian lận | Kết nối database, credential của ứng dụng | Thấp | Cao | User DB của ứng dụng chỉ `SELECT`, `INSERT`; trigger chặn sửa, xóa kể cả owner | Thấp |
 | 5 | Số dư, lịch sử giao dịch | Ghi nửa chừng, mất vết audit khi có lỗi hoặc chạy đồng thời | Luồng chuyển tiền | Trung bình | Cao | Một DB transaction, sổ cái kép kiểm tra lúc commit, Idempotency-Key, audit log cùng transaction, đối soát hằng ngày | Thấp |
 | 6 | Tài khoản khách hàng, chi phí SMS | Brute-force mã OTP, SMS pumping qua luồng xin mã công khai | `POST /api/auth/otp/request`, công khai (F11) | Cao | Trung bình | Mã 6 số bcrypt hash, dùng một lần, sai 5 lần vô hiệu, hạn 5 phút; throttle IP 5 lần/phút; cooldown 60 giây theo SĐT đã chuẩn hóa; sandbox chỉ với console | Thấp |
-| 7 | Sổ cái, số dư khách | Operator nạp sai số tiền, nạp trùng, hoặc lạm dụng quyền nạp | `POST /api/operator/accounts/:id/deposit` (UC1) | Thấp | Cao | Role guard (Operator/Admin), Idempotency-Key chống nạp trùng (key scope theo từng operator, hash gồm accountId), khóa 2 tài khoản theo thứ tự, audit `deposit_completed` kèm amount, đối soát hằng ngày đối chiếu quỹ | Thấp |
+| 7 | Sổ cái, số dư khách | Operator nạp sai số tiền, nạp trùng, hoặc lạm dụng quyền nạp | `POST /api/operator/accounts/:id/deposit` (UC1) | Thấp | Cao | Role guard (Operator/Admin), Idempotency-Key chống nạp trùng (key scope theo từng operator, hash gồm accountId), hạn mức 1 tỷ đồng mỗi lần nạp, khóa 2 tài khoản theo thứ tự, audit `deposit_completed` kèm amount để Auditor rà soát | Thấp |
 
 ---
 
@@ -200,14 +200,15 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - **Idempotency-Key bắt buộc** tái dùng pattern transfer: cùng key cùng nội dung trả đúng response cũ (nạp trùng không xảy ra khi retry mạng), khác nội dung `409 IDEMPOTENCY_CONFLICT`; hai request song song cùng key chỉ sinh một giao dịch.
 - Khóa 2 tài khoản (quỹ + đích) theo thứ tự số tài khoản tăng dần trước khi cập nhật; 2 bút toán qua `LedgerPostingService` có assert cân; tổng số dư hệ thống luôn bằng 0 (kiểm được bằng `SELECT sum(balance)`).
 - Không nạp vào chính quỹ (`422 CANNOT_MODIFY_SYSTEM_ACCOUNT`); đích phải `active` (`422 TARGET_ACCOUNT_NOT_ACTIVE`) — nạp là tiền vào nên chặn như nhận chuyển khoản.
-- Mỗi lần nạp ghi audit `deposit_completed` trong cùng transaction với metadata `amount`, `accountNumber`; đối soát hằng ngày đối chiếu số dư với sổ cái nên nạp sai lệch phát hiện được.
+- **Hạn mức 1.000.000.000đ mỗi lần nạp** (chung với chuyển khoản, `MAX_TRANSACTION_AMOUNT` trong `common/money.ts`): gõ thừa số 0 bị chặn với `400 AMOUNT_LIMIT_EXCEEDED`. Hạn mức cũng giữ số dư tài khoản quỹ, vốn âm dần, xa giới hạn `numeric(18,2)`. Trước khi có hạn mức, nạp số gần `10^16` trả `500` do tràn số.
+- Mỗi lần nạp ghi audit `deposit_completed` trong cùng transaction với metadata `amount`, `accountNumber`, để Auditor rà soát trên màn hình Auditor. **Đối soát không phát hiện được nạp sai số tiền:** quỹ trừ đúng bằng số khách được cộng nên sổ cái vẫn cân. Đã thử: nạp 9 triệu tỷ đồng rồi chạy đối soát, kết quả vẫn `ok`.
 
 **Bằng chứng:**
-- `backend/test/operator-deposit.e2e-spec.ts`, 10 test: thành công (2 bút toán cân, tổng số dư = 0, audit có metadata), customer/auditor `403`, amount sai `400`, thiếu key `400`, nạp vào quỹ `422`, tài khoản frozen `422` rồi mở lại nạp được, id không tồn tại `404`, gửi lại cùng key trả response cũ, cùng key khác nội dung `409`, song song cùng key chỉ 1 giao dịch.
+- `backend/test/operator-deposit.e2e-spec.ts`, 11 test, gồm cả vượt hạn mức `400` và đúng 1 tỷ `201`: thành công (2 bút toán cân, tổng số dư = 0, audit có metadata), customer/auditor `403`, amount sai `400`, thiếu key `400`, nạp vào quỹ `422`, tài khoản frozen `422` rồi mở lại nạp được, id không tồn tại `404`, gửi lại cùng key trả response cũ, cùng key khác nội dung `409`, song song cùng key chỉ 1 giao dịch.
 - `backend/src/transactions/deposit.service.spec.ts`: unit cho từng nhánh lỗi và thứ tự khóa.
 
 **Khoảng trống còn lại:**
-- Chưa có hạn mức nạp tối đa và bước duyệt hai người (approval workflow) — operator nhầm số vẫn ghi được vào sổ, phát hiện nhờ audit + đối soát. Thêm hạn mức qua env là một validation, để phần làm thêm nếu nhóm yêu cầu.
+- Chưa có bước duyệt hai người (approval workflow) và hạn mức theo ngày: operator nhầm số dưới hạn mức, hoặc nạp nhiều lần dưới hạn mức, vẫn ghi được vào sổ. Chỉ phát hiện được khi Auditor rà audit `deposit_completed`.
 - Chưa có outbox event cho nạp tiền — chưa có bên tiêu thụ; khi F6 cần chấm điểm nạp bất thường thì thêm `DEPOSIT_COMPLETED` vào worker là một handler.
 
 ---

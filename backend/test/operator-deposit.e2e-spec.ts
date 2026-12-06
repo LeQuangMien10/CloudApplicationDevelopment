@@ -290,4 +290,31 @@ describe('Operator nạp tiền mô phỏng (e2e)', () => {
     );
     expect(Number(after[0].balance)).toBe(Number(before[0].balance));
   });
+
+  it('hạn mức 1 tỷ mỗi lần nạp: vượt -> 400 AMOUNT_LIMIT_EXCEEDED, số dư không đổi; đúng 1 tỷ -> 201', async () => {
+    const balanceOf = async () =>
+      (
+        await owner.query(`SELECT balance FROM accounts WHERE id = $1`, [
+          customerAccountId,
+        ])
+      )[0].balance as string;
+    const before = await balanceOf();
+
+    const over = await deposit(
+      operatorToken,
+      customerAccountId,
+      { amount: '1000000000.01' },
+      key(),
+    ).expect(400);
+    expect(over.body.code).toBe('AMOUNT_LIMIT_EXCEEDED');
+    expect(over.body.details).toEqual({ maxAmount: '1000000000.00' });
+    expect(await balanceOf()).toBe(before);
+
+    await deposit(
+      operatorToken,
+      customerAccountId,
+      { amount: '1000000000.00' },
+      key(),
+    ).expect(201);
+  });
 });
