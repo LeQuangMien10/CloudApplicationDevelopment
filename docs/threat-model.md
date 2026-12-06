@@ -14,7 +14,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 
 | # | Asset | Threat | Attack surface | Khả năng | Tác động | Control chính | Còn lại |
 |---|---|---|---|---|---|---|---|
-| 1 | Tài khoản khách hàng | Đoán mật khẩu hàng loạt, credential stuffing | `POST /api/auth/login`, công khai | Cao | Cao | bcrypt cost 12, rate limit theo IP, khóa đăng nhập theo email, thông báo lỗi không phân biệt | Thấp |
+| 1 | Tài khoản khách hàng | Đoán mật khẩu hàng loạt, credential stuffing | `POST /api/auth/login`, công khai | Cao | Cao | bcrypt cost 12, rate limit theo IP, khóa đăng nhập theo tài khoản, thông báo lỗi không phân biệt | Thấp |
 | 2 | Phiên đăng nhập | Token bị đánh cắp rồi dùng tiếp | Mọi API cần token, `localStorage` ở frontend | Trung bình | Cao | Token 15 phút, mỗi request kiểm tra trạng thái và vai trò trong DB | Trung bình |
 | 3 | Chức năng của staff | Vượt quyền: customer gọi API staff, auditor sửa dữ liệu, tự nâng vai trò | API `/operator`, `/admin`, `/audit-logs`, `/reconciliation` | Trung bình | Cao | Guard theo vai trò ở mọi endpoint nhạy cảm, đăng ký luôn tạo customer, dữ liệu người khác trả `404` | Thấp |
 | 4 | Sổ cái, audit log | Người có quyền vào DB sửa, xóa để che gian lận | Kết nối database, credential của ứng dụng | Thấp | Cao | User DB của ứng dụng chỉ `SELECT`, `INSERT`; trigger chặn sửa, xóa kể cả owner | Thấp |
@@ -34,7 +34,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Mật khẩu băm bằng bcrypt cost 12 (`BCRYPT_COST` trong `backend/src/auth/auth.service.ts`). Mỗi lần đoán tốn khoảng vài trăm mili giây CPU, và không giải ngược được.
 - Rate limit đăng nhập **5 lần mỗi phút theo IP** bằng `@nestjs/throttler` (`LoginThrottlerGuard`). Ngưỡng chỉnh qua `RATE_LIMIT_LOGIN_PER_MIN`, không phải sửa code.
 - Backend lấy IP client thật khi đứng sau 2 lớp proxy (Caddy rồi nginx) nhờ `trust proxy` 2 lớp trong `backend/src/app.setup.ts`, chỉnh bằng `TRUST_PROXY_HOPS`. Nếu tin sai số lớp, mọi người dùng bị tính chung IP của proxy.
-- Khóa đăng nhập khi **sai 5 lần trong 15 phút theo email** (bảng `login_attempts`, trả `423 LOGIN_TEMPORARILY_LOCKED` kèm `retryAfter`). Cách này chặn được cả khi kẻ tấn công đổi IP. Kiểm tra khóa chạy **trước** bcrypt để không tốn CPU của server. Đăng nhập thành công giữa chừng đưa bộ đếm về 0, nên người dùng thật không bị khóa mãi.
+- Khóa đăng nhập khi **sai 5 lần trong 15 phút theo tài khoản** (từ F12, sai qua email hay qua SĐT của cùng một khách đều chung một bộ đếm) (bảng `login_attempts`, trả `423 LOGIN_TEMPORARILY_LOCKED` kèm `retryAfter`). Cách này chặn được cả khi kẻ tấn công đổi IP. Kiểm tra khóa chạy **trước** bcrypt để không tốn CPU của server. Đăng nhập thành công giữa chừng đưa bộ đếm về 0, nên người dùng thật không bị khóa mãi.
 - Lỗi đăng nhập không phân biệt sai email hay sai mật khẩu (`INVALID_CREDENTIALS`), và luôn so khớp với một hash giả khi email không tồn tại, để chống dò email và timing attack.
 - Mỗi lần bị khóa ghi audit log `auth_login_locked`, làm bằng chứng điều tra sau sự cố.
 
@@ -54,7 +54,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 **Khoảng trống còn lại:**
 - Chưa có WAF hay CAPTCHA cho lưu lượng phân tán từ nhiều IP.
 - Bộ đếm của throttler nằm trong bộ nhớ, restart container là mất. Chấp nhận được với một máy chủ. Nếu chạy nhiều máy thì cần nơi lưu chung, ví dụ Redis.
-- Kiểm tra khóa theo email không khóa transaction: hai request sai gửi đồng thời có thể cùng đọc một giá trị đếm trước khi dòng mới được ghi (TOCTOU). Phần vượt ngưỡng này nhỏ, vì rate limit theo IP vẫn giới hạn 5 lần mỗi phút. Chấp nhận.
+- Kiểm tra khóa đăng nhập không khóa transaction: hai request sai gửi đồng thời có thể cùng đọc một giá trị đếm trước khi dòng mới được ghi (TOCTOU). Phần vượt ngưỡng này nhỏ, vì rate limit theo IP vẫn giới hạn 5 lần mỗi phút. Chấp nhận.
 - Bảng `login_attempts` chưa có job dọn. Truy vấn luôn giới hạn trong 15 phút nên không chậm đi, nhưng bảng tăng mãi. Cần chính sách giữ dữ liệu khi chạy thật.
 
 ---
@@ -219,7 +219,7 @@ Mỗi bước đều có audit log để chứng minh truy vết. Chuẩn bị: 
 | # | Hành động | Điều người xem thấy |
 |---|---|---|
 | 1 | Brute force: đăng nhập sai mật khẩu của một email 6 lần liên tiếp | 5 lần đầu `401 INVALID_CREDENTIALS`, lần 6 `429 RATE_LIMITED` kèm `retryAfter` (rate limit theo IP) |
-| 2 | **Chờ khoảng 60 giây** cho hết chặn theo IP, rồi đăng nhập bằng mật khẩu đúng vào email vừa sai đủ 5 lần | `423 LOGIN_TEMPORARILY_LOCKED` dù mật khẩu đúng, vì khóa theo email vẫn còn (F9). Làm ngay sau bước 1 thì sẽ thấy `429` trước, do chặn theo IP được kiểm tra trước. Đây không phải lỗi; có thể giải thích, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` như các test e2e |
+| 2 | **Chờ khoảng 60 giây** cho hết chặn theo IP, rồi đăng nhập bằng mật khẩu đúng vào tài khoản vừa sai đủ 5 lần | `423 LOGIN_TEMPORARILY_LOCKED` dù mật khẩu đúng, vì khóa theo tài khoản vẫn còn (F9). Làm ngay sau bước 1 thì sẽ thấy `429` trước, do chặn theo IP được kiểm tra trước. Đây không phải lỗi; có thể giải thích, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` như các test e2e |
 | 3 | psql: `SELECT action, metadata FROM audit_logs ORDER BY created_at DESC LIMIT 10;` | Chuỗi `auth_login_failed` × 5, rồi `auth_login_locked`, và `auth_login_success` khi hết khóa |
 | 4 | Admin khóa user qua Swagger; user đó gọi `GET /api/auth/me` bằng token cũ | Token bị từ chối ngay `401 USER_LOCKED`; audit log có `user_locked` với actor là admin (rủi ro 2) |
 | 5 | Operator khóa tài khoản ngân hàng kèm `reason`; chủ tài khoản xem số dư rồi chuyển tiền | Vẫn đăng nhập và xem số dư được, nhưng chuyển đi hay nhận vào đều `422 ...NOT_ACTIVE`; audit log có `account_frozen` kèm lý do (F3) |

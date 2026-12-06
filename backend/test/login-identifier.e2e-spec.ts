@@ -98,6 +98,20 @@ describe('Đăng nhập bằng email hoặc số điện thoại (F12, e2e)', ()
     await login(phone84, 'Password@123').expect(423);
   });
 
+  it('một tài khoản một bộ đếm: sai 5 lần qua email -> đăng nhập đúng qua SĐT cũng 423, và ngược lại', async () => {
+    const viaEmail = await registerCustomer(app, { fullName: 'Khách Hai Định Danh' });
+    for (let i = 0; i < 5; i++) {
+      await login(viaEmail.email!, 'SaiMatKhau@1').expect(401);
+    }
+    await login(`0${viaEmail.phone.slice(2)}`, 'Password@123').expect(423);
+
+    const viaPhone = await registerCustomer(app, { fullName: 'Khách Hai Định Danh 2' });
+    for (let i = 0; i < 5; i++) {
+      await login(viaPhone.phone, 'SaiMatKhau@1').expect(401);
+    }
+    await login(viaPhone.email!, 'Password@123').expect(423);
+  });
+
   it('vượt throttle đăng nhập theo IP -> 429 RATE_LIMITED', async () => {
     // X-Forwarded-For riêng cho bucket trống (pattern login-ip-rate-limit của F9)
     savedLoginLimit = process.env.RATE_LIMIT_LOGIN_PER_MIN;

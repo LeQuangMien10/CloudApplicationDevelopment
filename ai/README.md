@@ -6,8 +6,9 @@ Spec ở [docs/phase2/ai.md](../docs/phase2/ai.md). Thư mục này có phần c
 
 | # | Việc | Tình trạng |
 |---|---|---|
-| 1, 1b | Sinh dữ liệu giả lập, script nạp CSV vào DB | Chưa có (TV3) |
-| 2 | Đặc trưng offline, kiểm tra khớp với SQL | Xong `features.py` và fixture. Đã đối chiếu tay với câu SQL của F6, xem bên dưới. Còn đưa vào test tự động sau khi có bước 1b |
+| 1 | Sinh dữ liệu giả lập | Xong `data/generate.py`, xem bên dưới |
+| 1b | Nạp CSV vào DB, e2e so khớp | Xong: `backend/test/support/load-ai-csv.ts`, `backend/test/ai-feature-parity.e2e-spec.ts` |
+| 2 | Đặc trưng offline, kiểm tra khớp với SQL | Xong `features.py` và fixture. Kiểm tra khớp chạy tự động trong e2e của backend, xem bên dưới |
 | 3 | Huấn luyện, chọn ngưỡng | Code xong (`train.py --features`). Chờ dữ liệu bước 1 để chạy |
 | 4 | Dịch vụ chấm điểm, Dockerfile, job CI | Xong, đang chạy với **model tạm** |
 | 7, 8 | Đánh giá, ADR 008 | Chờ bước 3. `rules.py` cho cấu hình A đã có |
@@ -27,12 +28,19 @@ python -m venv .venv
 
 Trên Windows, đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt ra console. Chú thích trong `requirements*.txt` chỉ dùng ký tự ASCII, vì pip trên Windows đọc hai file này theo bảng mã của máy.
 
-Khi có dữ liệu giả lập:
+Sinh dữ liệu giả lập, tính đặc trưng rồi huấn luyện:
 
 ```bash
+python data/generate.py --seed 42 --accounts 1000 --days 60 --out data/out
 python features.py --data data/out --out data/out/features.csv
 python train.py --features data/out/features.csv --data-seed 42 --out model
 ```
+
+**Dữ liệu giả lập** (ai.md mục 3), tham số mặc định:
+- Khoảng 49.000 giao dịch, khoảng 3% `failed` do thiếu số dư, khoảng 2% bất thường có đủ 7 loại. Chạy mất vài giây.
+- Cùng seed thì ra đúng cùng file, từng byte, kể cả khi `PYTHONHASHSEED` khác.
+- Ba loại `ODD_HOUR_LARGE`, `MULE_FAN_IN`, `SUBTLE_COMBO` không trúng luật nào. `LARGE_SPIKE`, `NEW_PAYEE_LARGE`, `ACCOUNT_DRAIN` luôn trúng luật tương ứng. Giao dịch bình thường cũng có trường hợp trúng luật (chi lương hàng loạt, merchant chuyển khoản lớn), để đo được cảnh báo sai.
+- `tests/test_generate.py` kiểm tra các điều trên, định dạng mục 3.1 và số dư tính tuần tự.
 
 ## Dịch vụ chấm điểm
 
@@ -66,14 +74,14 @@ Sửa kịch bản thì chạy lại `python tests/fixtures/build_fixture.py`.
 
 Đã đối chiếu tay: nạp fixture vào PostgreSQL trong một transaction rồi rollback, chạy đúng câu SQL của `FraudFeaturesService`. Kết quả: 21/21 giao dịch khớp, sai lệch lớn nhất 1,4e-14.
 
-**Cho bước 1b (TV3):** script nạp CSV nạp được bộ `tests/fixtures/` thì thêm một e2e ở backend: nạp fixture, gọi `FraudFeaturesService.compute` cho từng giao dịch completed, so với `features_expected.csv`. Khi đó kiểm tra khớp chạy tự động trong CI.
+**Chạy tự động (bước 1b):** `backend/test/ai-feature-parity.e2e-spec.ts` nạp bộ fixture bằng `backend/test/support/load-ai-csv.ts` trong một transaction rồi rollback, gọi `FraudFeaturesService.compute` cho 21 giao dịch completed và so với `features_expected.csv`. Chạy trong `npm run test:e2e` của backend, nên CI tự kiểm tra mỗi khi sửa câu SQL, `features.py` hoặc fixture. Sửa fixture thì phải commit lại cả `features_expected.csv`.
 
-Python đọc thẳng từ CSV, còn SQL đọc từ các bảng, nên script nạp phải giữ đúng:
+Python đọc thẳng từ CSV, còn SQL đọc từ các bảng, nên hàm nạp giữ đúng:
 - `accounts.created_at` bằng `opened_at`, cho `account_age_days`.
 - `ledger_entries.balance_after` của dòng debit bằng `balance_after_from`, cho `drain_ratio`.
 - `created_at` của giao dịch truyền dạng chuỗi vào SQL, không qua `Date` của JS, vì `Date` chỉ giữ mili giây.
 
-e2e nên nạp thêm một giao dịch `deposit` vào tài khoản của MAIN ngay trước MAIN. CSV không có cột `type` nên phía Python không kiểm tra được bộ lọc `type = 'transfer'` của câu SQL; đặc trưng của MAIN phải không đổi.
+e2e còn nạp thêm hai giao dịch `deposit` vào và ra khỏi tài khoản gửi của MAIN, ngay trước MAIN, rồi kiểm tra đặc trưng của MAIN không đổi. CSV không có cột `type` nên phía Python không kiểm tra được bộ lọc `type = 'transfer'` của câu SQL.
 
 ## Cho bước 5 và 6
 

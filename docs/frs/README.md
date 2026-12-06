@@ -26,7 +26,7 @@ Giao diện frontend đang hoàn thiện.
 **Đăng nhập** (`POST /api/auth/login`, công khai) — F12: một endpoint nhận identifier
 - `identifier` là **email (staff)** hoặc **số điện thoại (khách)**, mật khẩu không đổi. SĐT nhiều định dạng (`0901...`/`+84...`/`84...`) là cùng một tài khoản. Không dùng OTP lúc đăng nhập.
 - Trả JWT sống 15 phút. Đăng xuất làm ở frontend bằng cách xóa token.
-- Sai identifier và sai mật khẩu trả cùng một lỗi để tránh dò tài khoản. Khóa đăng nhập sai (F9) đếm theo identifier đã chuẩn hóa — đổi định dạng SĐT không né được khóa.
+- Sai identifier và sai mật khẩu trả cùng một lỗi để tránh dò tài khoản. Khóa đăng nhập sai (F9) đếm theo tài khoản: sai qua email hay qua SĐT của cùng một khách đều chung một bộ đếm, đổi định dạng SĐT cũng không né được khóa.
 - Mỗi request kiểm tra trạng thái user trong DB, nên user bị khóa thì token đã cấp cũng bị từ chối.
 - Lỗi: `401 INVALID_CREDENTIALS`, `401 USER_LOCKED`.
 

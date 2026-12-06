@@ -409,15 +409,68 @@ describe('AuthService', () => {
       expect(loginAttempts.record).not.toHaveBeenCalled();
     });
 
-    it('khóa 5/15 của F9 chạy theo identifier đã chuẩn hóa -> 423 TRƯỚC bcrypt, audit metadata.identifier', async () => {
+    it('khách có cả email và SĐT: sai qua email ghi vào bộ đếm theo SĐT của user (một tài khoản một bộ đếm)', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(makeUser());
+      vi.mocked(compare).mockResolvedValue(false as never);
+
+      await service
+        .login({ identifier: 'an@example.com', password: 'Sai@123' })
+        .catch(() => {});
+
+      expect(loginAttempts.recentFailures).toHaveBeenCalledWith('84901234567');
+      expect(loginAttempts.record).toHaveBeenCalledWith(
+        '84901234567',
+        null,
+        false,
+      );
+      // audit vẫn ghi đúng identifier người dùng đã gõ
+      expect(auditService.logStandalone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ identifier: 'an@example.com' }),
+        }),
+      );
+    });
+
+    it('staff không có SĐT: bộ đếm theo email của user', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(
+        makeUser({ phone: null, role: UserRole.OPERATOR }),
+      );
+      vi.mocked(compare).mockResolvedValue(false as never);
+
+      await service
+        .login({ identifier: 'an@example.com', password: 'Sai@123' })
+        .catch(() => {});
+
+      expect(loginAttempts.record).toHaveBeenCalledWith(
+        'an@example.com',
+        null,
+        false,
+      );
+    });
+
+    it('identifier thô dạng "user:<id>" không ghi được vào bộ đếm của tài khoản khác', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(null);
+      vi.mocked(compare).mockResolvedValue(false as never);
+
+      await service
+        .login({ identifier: 'user:u1', password: 'Sai@123' })
+        .catch(() => {});
+
+      // không chuẩn hóa được thì không tra user, bucket là chuỗi thô
+      expect(usersService.findByIdentifierWithPassword).not.toHaveBeenCalled();
+      expect(loginAttempts.record).toHaveBeenCalledWith('user:u1', null, false);
+    });
+
+    it('khóa 5/15 của F9 theo tài khoản: đăng nhập qua email nhưng đếm theo SĐT -> 423 TRƯỚC bcrypt, audit metadata.identifier', async () => {
+      usersService.findByIdentifierWithPassword.mockResolvedValue(makeUser());
       const oldest = new Date(Date.now() - 60_000);
-      loginAttempts.recentFailures.mockResolvedValue({
+      loginAttempts.recentFailures.mockResolvedValueOnce({
         count: 5,
         oldestFailureAt: oldest,
       });
 
       const err = await service
-        .login({ identifier: '0901234567', password: 'Password@123' })
+        .login({ identifier: 'an@example.com', password: 'Password@123' })
         .then(
           () => null,
           (e) => e,
@@ -428,15 +481,16 @@ describe('AuthService', () => {
       expect(err.getStatus()).toBe(423);
       expect(err.details.retryAfter).toBeGreaterThan(0);
       expect(err.details.retryAfter).toBeLessThanOrEqual(900);
-      // khóa chặn trước bcrypt: kẻ đoán mật khẩu không được đốt CPU của hệ thống
       expect(loginAttempts.recentFailures).toHaveBeenCalledWith('84901234567');
-      expect(usersService.findByIdentifierWithPassword).not.toHaveBeenCalled();
+      // khóa chặn trước bcrypt: kẻ đoán mật khẩu không được đốt CPU của hệ thống.
+      // Tra user (một SELECT) chạy trước để biết bộ đếm của tài khoản
       expect(vi.mocked(compare)).not.toHaveBeenCalled();
+      expect(loginAttempts.record).not.toHaveBeenCalled();
       expect(auditService.logStandalone).toHaveBeenCalledWith(
         expect.objectContaining({
           action: AuditAction.AUTH_LOGIN_LOCKED,
           metadata: expect.objectContaining({
-            identifier: '84901234567',
+            identifier: 'an@example.com',
             retryAfter: err.details.retryAfter,
           }),
         }),

@@ -29,7 +29,7 @@ Các API mới đều **công khai** (không cần đăng nhập): `POST /api/au
 ## F12. Đăng nhập bằng số điện thoại (TV2, tuần 13)
 
 - `POST /api/auth/login` đổi DTO: `identifier` là email **hoặc** SĐT (phân loại theo có `@`), mật khẩu không đổi. Staff đăng nhập bằng email như cũ qua cùng endpoint.
-- Khóa đăng nhập sai nhiều lần của F9 mở rộng: đếm theo identifier đã chuẩn hóa, giữ nguyên ngưỡng 5 lần sai / 15 phút → `423 LOGIN_TEMPORARILY_LOCKED`.
+- Khóa đăng nhập sai nhiều lần của F9 mở rộng: đếm theo tài khoản, nên email và SĐT của cùng một khách chung một bộ đếm. Identifier không khớp tài khoản nào thì đếm theo identifier đã chuẩn hóa. Giữ nguyên ngưỡng 5 lần sai / 15 phút → `423 LOGIN_TEMPORARILY_LOCKED`.
 - Message lỗi `INVALID_CREDENTIALS` đổi thành "Email, số điện thoại hoặc mật khẩu không đúng".
 - `GET /api/auth/me` trả thêm `phone`.
 - OTP không dùng lúc đăng nhập, không có 2FA.
