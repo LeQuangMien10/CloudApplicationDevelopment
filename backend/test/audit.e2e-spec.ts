@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
 import { AuditAction } from '../src/audit/entities/audit-log.entity.js';
 import { openOwnerDataSource } from './support/owner-data-source.js';
+import { registerCustomer } from './support/register-customer.js';
 
 // Cần PostgreSQL đã chạy migration: npm run migration:run (backend/)
 describe('Audit log (F2, e2e)', () => {
@@ -40,7 +41,7 @@ describe('Audit log (F2, e2e)', () => {
   async function loginAs(email: string, password: string, expectStatus = 200) {
     const res = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password })
+      .send({ identifier: email, password })
       .expect(expectStatus);
     return res.body;
   }
@@ -50,12 +51,12 @@ describe('Audit log (F2, e2e)', () => {
     const email = `audit-${Date.now()}@example.com`;
 
     // register kèm X-Request-Id để kiểm tra requestId lưu đúng
-    const reg = await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .set('X-Request-Id', requestId)
-      .send({ fullName: 'Audit User', email, password: 'Password@123' })
-      .expect(201);
-    const userId = reg.body.id;
+    const reg = await registerCustomer(app, {
+      fullName: 'Audit User',
+      email,
+      headers: { 'X-Request-Id': requestId },
+    });
+    const userId = reg.id;
 
     const registered = await owner.query(
       `SELECT action, actor_id, request_id, metadata FROM audit_logs
@@ -77,7 +78,7 @@ describe('Audit log (F2, e2e)', () => {
     await loginAs(email, 'Sai@matkhau1', 401);
     const failed = await owner.query(
       `SELECT actor_id, metadata FROM audit_logs
-       WHERE action = $1 AND metadata->>'email' = $2
+       WHERE action = $1 AND metadata->>'identifier' = $2
          AND metadata->>'reason' = 'invalid_credentials'`,
       [AuditAction.AUTH_LOGIN_FAILED, email],
     );
@@ -86,12 +87,8 @@ describe('Audit log (F2, e2e)', () => {
 
   it('admin khóa/mở user ghi USER_LOCKED, USER_UNLOCKED kèm actor là admin', async () => {
     const admin = await loginAs('admin@bank.local', 'Admin@123');
-    const email = `audit-lock-${Date.now()}@example.com`;
-    const reg = await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: 'Lock Audit', email, password: 'Password@123' })
-      .expect(201);
-    const userId = reg.body.id;
+    const reg = await registerCustomer(app, { fullName: 'Lock Audit' });
+    const userId = reg.id;
 
     await request(app.getHttpServer())
       .patch(`/api/admin/users/${userId}/status`)
@@ -124,12 +121,9 @@ describe('Audit log (F2, e2e)', () => {
   });
 
   it('audit log không chứa mật khẩu dù đăng nhập sai nhiều lần', async () => {
-    const email = `no-leak-${Date.now()}@example.com`;
     const password = 'Secret@12345';
-    await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: 'No Leak', email, password })
-      .expect(201);
+    const reg = await registerCustomer(app, { fullName: 'No Leak', password });
+    const email = reg.email as string;
 
     await loginAs(email, 'Wrong@password1', 401);
 

@@ -13,6 +13,9 @@ import type { User } from '../../users/entities/user.entity.js';
 /** Hằng số action của audit log. Thêm action mới không cần migration (cột varchar). */
 export enum AuditAction {
   AUTH_REGISTER = 'auth_register',
+  AUTH_OTP_REQUESTED = 'auth_otp_requested',
+  AUTH_OTP_FAILED = 'auth_otp_failed',
+  AUTH_OTP_VERIFIED = 'auth_otp_verified',
   AUTH_LOGIN_SUCCESS = 'auth_login_success',
   AUTH_LOGIN_FAILED = 'auth_login_failed',
   AUTH_LOGIN_LOCKED = 'auth_login_locked',

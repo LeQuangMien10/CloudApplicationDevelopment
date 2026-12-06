@@ -30,7 +30,7 @@ describe('Rate limit đăng nhập theo IP (F9, e2e)', () => {
   function loginWrong(email: string) {
     return request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password: 'SaiMatKhau@1' });
+      .send({ identifier: email, password: 'SaiMatKhau@1' });
   }
 
   it('lần thứ 6 trong một phút từ cùng IP -> 429 RATE_LIMITED kèm details.retryAfter', async () => {
@@ -57,7 +57,7 @@ describe('Rate limit đăng nhập theo IP (F9, e2e)', () => {
         .post('/api/auth/login')
         .set('X-Forwarded-For', '203.0.113.9')
         .send({
-          email: `f9-xff-a-${Date.now()}-${i}@example.com`,
+          identifier: `f9-xff-a-${Date.now()}-${i}@example.com`,
           password: 'SaiMatKhau@1',
         });
       expect(res.status).toBe(401);
@@ -67,7 +67,7 @@ describe('Rate limit đăng nhập theo IP (F9, e2e)', () => {
       .post('/api/auth/login')
       .set('X-Forwarded-For', '198.51.100.7')
       .send({
-        email: `f9-xff-b-${Date.now()}@example.com`,
+        identifier: `f9-xff-b-${Date.now()}@example.com`,
         password: 'SaiMatKhau@1',
       });
     expect(otherClient.status).toBe(401);
@@ -82,7 +82,7 @@ describe('Rate limit đăng nhập theo IP (F9, e2e)', () => {
         .post('/api/auth/login')
         .set('X-Forwarded-For', `203.0.113.20, ${caddyIp}`)
         .send({
-          email: `f9-hops-a-${Date.now()}-${i}@example.com`,
+          identifier: `f9-hops-a-${Date.now()}-${i}@example.com`,
           password: 'SaiMatKhau@1',
         });
       expect(res.status).toBe(401);
@@ -92,7 +92,7 @@ describe('Rate limit đăng nhập theo IP (F9, e2e)', () => {
       .post('/api/auth/login')
       .set('X-Forwarded-For', `198.51.100.20, ${caddyIp}`)
       .send({
-        email: `f9-hops-b-${Date.now()}@example.com`,
+        identifier: `f9-hops-b-${Date.now()}@example.com`,
         password: 'SaiMatKhau@1',
       });
     expect(otherClient.status).toBe(401);

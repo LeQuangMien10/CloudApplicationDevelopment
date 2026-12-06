@@ -16,15 +16,17 @@ Giao diện frontend đang hoàn thiện.
 
 ## UC1. Quản lý khách hàng và tài khoản
 
-**Đăng ký** (`POST /api/auth/register`, công khai)
-- Họ tên ít nhất 2 ký tự. Email hợp lệ, chuyển về chữ thường. Mật khẩu ít nhất 8 ký tự, có chữ và số.
-- Tạo user và 1 tài khoản VND số dư 0 trong cùng một DB transaction. Số tài khoản 12 chữ số, tự sinh, trùng thì sinh lại.
-- Mật khẩu lưu bằng bcrypt. Ghi audit log.
-- Lỗi: `409 EMAIL_ALREADY_EXISTS`, `400 VALIDATION_ERROR`.
+**Đăng ký** (`POST /api/auth/otp/request` + `POST /api/auth/register`, công khai) — F11: bằng số điện thoại
+- 2 bước: xin mã OTP 6 số qua SMS (hạn 5 phút, dùng một lần, sai 5 lần vô hiệu) rồi đăng ký kèm mã. SĐT di động Việt Nam (`0901...`/`+84...`/`84...`), chuẩn hóa về E.164.
+- Họ tên ít nhất 2 ký tự. Email tùy chọn (chỉ lưu hồ sơ; có gửi thì hợp lệ, chữ thường). Mật khẩu ít nhất 8 ký tự, có chữ và số.
+- Tạo user và 1 tài khoản VND số dư 0 trong cùng một DB transaction (kèm đánh dấu mã OTP đã dùng). Số tài khoản 12 chữ số, tự sinh, trùng thì sinh lại.
+- Mật khẩu và mã OTP lưu bằng bcrypt. Ghi audit log, không bao giờ chứa mã OTP.
+- Lỗi: `400 OTP_INVALID`, `423 OTP_ATTEMPTS_EXCEEDED`, `409 PHONE_ALREADY_EXISTS`, `409 EMAIL_ALREADY_EXISTS`, `400 VALIDATION_ERROR`. Xin mã: throttle IP (`429 RATE_LIMITED`, mặc định 5 lần/phút), cooldown 60 giây theo SĐT.
 
-**Đăng nhập** (`POST /api/auth/login`, công khai)
+**Đăng nhập** (`POST /api/auth/login`, công khai) — F12: một endpoint nhận identifier
+- `identifier` là **email (staff)** hoặc **số điện thoại (khách)**, mật khẩu không đổi. SĐT nhiều định dạng (`0901...`/`+84...`/`84...`) là cùng một tài khoản. Không dùng OTP lúc đăng nhập.
 - Trả JWT sống 15 phút. Đăng xuất làm ở frontend bằng cách xóa token.
-- Sai email và sai mật khẩu trả cùng một lỗi để tránh dò email.
+- Sai identifier và sai mật khẩu trả cùng một lỗi để tránh dò tài khoản. Khóa đăng nhập sai (F9) đếm theo identifier đã chuẩn hóa — đổi định dạng SĐT không né được khóa.
 - Mỗi request kiểm tra trạng thái user trong DB, nên user bị khóa thì token đã cấp cũng bị từ chối.
 - Lỗi: `401 INVALID_CREDENTIALS`, `401 USER_LOCKED`.
 

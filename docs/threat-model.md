@@ -8,7 +8,7 @@ Phụ trách: TV2 Châu Anh (F10 Phase 2), Hiếu bổ sung bằng chứng hạ 
 
 ---
 
-## 0. Bảng tổng hợp 5 rủi ro chính
+## 0. Bảng tổng hợp 6 rủi ro chính
 
 Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Thấp, Trung bình, Cao. Cột "Còn lại" là mức sau khi đã có biện pháp.
 
@@ -19,6 +19,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 | 3 | Chức năng của staff | Vượt quyền: customer gọi API staff, auditor sửa dữ liệu, tự nâng vai trò | API `/operator`, `/admin`, `/audit-logs`, `/reconciliation` | Trung bình | Cao | Guard theo vai trò ở mọi endpoint nhạy cảm, đăng ký luôn tạo customer, dữ liệu người khác trả `404` | Thấp |
 | 4 | Sổ cái, audit log | Người có quyền vào DB sửa, xóa để che gian lận | Kết nối database, credential của ứng dụng | Thấp | Cao | User DB của ứng dụng chỉ `SELECT`, `INSERT`; trigger chặn sửa, xóa kể cả owner | Thấp |
 | 5 | Số dư, lịch sử giao dịch | Ghi nửa chừng, mất vết audit khi có lỗi hoặc chạy đồng thời | Luồng chuyển tiền | Trung bình | Cao | Một DB transaction, sổ cái kép kiểm tra lúc commit, Idempotency-Key, audit log cùng transaction, đối soát hằng ngày | Thấp |
+| 6 | Tài khoản khách hàng, chi phí SMS | Brute-force mã OTP, SMS pumping qua luồng xin mã công khai | `POST /api/auth/otp/request`, công khai (F11) | Cao | Trung bình | Mã 6 số bcrypt hash, dùng một lần, sai 5 lần vô hiệu, hạn 5 phút; throttle IP 5 lần/phút; cooldown 60 giây theo SĐT đã chuẩn hóa; sandbox chỉ với console | Thấp |
 
 ---
 
@@ -155,6 +156,35 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Migration kiểm tra sổ cái: `backend/src/database/migrations/1760500000000-EnforceTransferLedgerIntegrity.ts`.
 
 **Khoảng trống còn lại:** đối soát và quét giao dịch treo chạy theo lịch trong worker, nhưng worker chưa có service trong docker compose nên chưa chạy trên server. Phát hiện lệch mới ghi log, chưa gửi email cảnh báo. Chưa có backup tự động và diễn tập khôi phục (Hiếu, tuần 9).
+
+---
+
+## 6. Lợi dụng luồng OTP công khai (F11)
+
+**Mô tả:** `POST /api/auth/otp/request` công khai nên kẻ tấn công có thể (a) đoán mã OTP của người khác (chỉ 1 triệu tổ hợp), (b) lợi dụng làm "SMS pumping" — spam xin mã cho hàng loạt SĐT để đốt chi phí SMS của ngân hàng, (c) dò SĐT nào đã đăng ký qua `409 PHONE_ALREADY_EXISTS`, (d) gửi đồng thời hai request đăng ký cùng SĐT để cố tạo trùng (TOCTOU).
+
+**Tác nhân:** bất kỳ ai truy cập được API, tự động.
+
+**Biện pháp đã làm:**
+- Mã OTP 6 số sinh bằng `crypto.randomInt`, lưu **bcrypt hash cost 12** trong `otp_codes`, hạn 5 phút, dùng một lần (`consumed_at` đánh dấu trong cùng transaction tạo user).
+- Nhập sai **5 lần thì mã vô hiệu** (`423 OTP_ATTEMPTS_EXCEEDED`), đếm tăng bằng một lệnh UPDATE ngoài transaction đăng ký nên rollback không nuốt mất bộ đếm.
+- So khớp mã chạy trong transaction đang giữ `SELECT ... FOR UPDATE` dòng otp, race tạo trùng user chặn bằng unique partial index `users_phone_key` (bắt `409 PHONE_ALREADY_EXISTS`).
+- Throttle xin mã **5 lần/phút theo IP** (`RATE_LIMIT_OTP_PER_MIN`) và **cooldown 60 giây theo SĐT đã chuẩn hóa** — `0901234567` và `+84901234567` là một key, không luân phiên định dạng để né được.
+- `OTP_SANDBOX=true` (trả mã trong response để test) chỉ hợp lệ khi `SMS_PROVIDER=console` — tổ hợp khác fail-fast lúc khởi động, không bao giờ trả mã trong response môi trường thật.
+- `409 PHONE_ALREADY_EXISTS` lộ SĐT đã đăng ký — chấp nhận vì khớp pattern `EMAIL_ALREADY_EXISTS` hiện có (đặc tả design.md §9); phương án silent-drop ghi ở phần làm thêm.
+- Mỗi lần xin mã và mỗi lần nhập sai đều ghi audit log (`auth_otp_requested`, `auth_otp_failed` kèm `reason`), metadata không bao giờ chứa mã OTP hay hash.
+
+**Bằng chứng:**
+- `backend/test/otp-request.e2e-spec.ts`: xin lại trong 60 giây → `429`; định dạng khác của cùng số vẫn tính một key cooldown; SĐT đã đăng ký → `409`; vượt ngưỡng IP → `429`.
+- `backend/test/register-phone.e2e-spec.ts`: sai 5 lần → `423` không có `retryAfter`; mã hết hạn → `400`; SĐT trùng do race (chèn user giữa request OTP và submit) → `409`; audit không chứa mã OTP.
+- `backend/src/auth/otp.service.spec.ts`: attempts chạm 5 → `max_attempts` và audit reason đổi thành `max_attempts`.
+- Fail-fast sandbox/provider: `backend/src/common/sms/sms.factory.spec.ts`.
+
+**Khoảng trống còn lại:**
+- Cooldown 60 giây theo SĐT kiểm tra **trong DB** (`otp_codes`) nên sống qua restart và chạy nhiều backend dùng chung một cửa sổ; riêng bộ đếm throttle theo IP vẫn nằm trong bộ nhớ throttler — restart container là mất, chấp nhận với một máy chủ (cùng khoảng trống với bộ đếm F9).
+- Cooldown là check-then-insert (TOCTOU): hai request đồng thời cùng SĐT từ IP khác nhau có thể đều qua check và cấp 2 SMS. Throttle IP (5 lần/phút) giới hạn phần nào; nếu sau này chạy nhiều backend thật thì cân nhắc khóa ứng dụng hoặc unique constraint theo cửa sổ.
+- Dò SĐT toàn cục qua nhiều mã khác nhau vẫn khả thi hơn so với silent-drop (trả 200 như gửi thật); chưa làm vì đổi trải nghiệm người dùng thật.
+- Khi bật SMS provider thật phải có cap chi phí cho SMS pumping — đây là lý do adapter provider thật nằm ngoài F11.
 
 ---
 
