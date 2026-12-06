@@ -75,7 +75,7 @@ export const Navbar: React.FC = () => {
           <div className="flex items-center space-x-3">
             <div className="flex items-center gap-2.5 bg-slate-800/80 px-3.5 py-1.5 rounded-xl border border-slate-700/60">
               <span className="max-w-32 truncate text-sm font-semibold text-slate-100 sm:max-w-40">
-                {user?.fullName || user?.email || '—'}
+                {user?.fullName || user?.phone || user?.email || '—'}
               </span>
               {renderRoleBadge(user?.role)}
             </div>

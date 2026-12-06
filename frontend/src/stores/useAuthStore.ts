@@ -4,7 +4,8 @@ export type UserRole = 'customer' | 'operator' | 'auditor' | 'admin';
 
 export interface User {
   id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   fullName: string;
   role: UserRole;
   accountNumber?: string;

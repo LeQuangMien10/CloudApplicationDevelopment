@@ -278,7 +278,7 @@ export function DashboardPage() {
   const historyError = accountState.status === "error"
     ? "Không thể tải giao dịch khi chưa xác định được tài khoản."
     : historyState.status === "error" ? historyState.message : undefined;
-  const displayName = user?.fullName || user?.email;
+  const displayName = user?.fullName || user?.phone || user?.email;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
