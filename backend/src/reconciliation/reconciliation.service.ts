@@ -24,7 +24,6 @@ import { STUCK_PROCESSING_MINUTES } from './stuck-transactions.service.js';
 /** Khóa advisory để hai lần đối soát không chạy cùng lúc. Số cố định, chỉ dùng cho F7. */
 const RECONCILIATION_LOCK_KEY = 7_007_001;
 
-
 export interface RunReconciliationInput {
   trigger: ReconciliationTrigger;
   /** Bắt buộc khi chạy tay, để ghi audit log */
@@ -267,6 +266,16 @@ export class ReconciliationService {
       .take(query.limit)
       .getManyAndCount();
     return { items, total, page: query.page, limit: query.limit };
+  }
+
+  /** Thời điểm snapshot của lần đối soát gần nhất theo trigger, null khi chưa có lần nào. */
+  async lastRunAt(trigger: ReconciliationTrigger): Promise<Date | null> {
+    const latest = await this.reports.findOne({
+      select: { id: true, runAt: true },
+      where: { trigger },
+      order: { runAt: 'DESC' },
+    });
+    return latest?.runAt ?? null;
   }
 
   async findOne(id: string): Promise<ReconciliationReport> {

@@ -16,6 +16,7 @@ docs/
   phase0/       khởi tạo dự án
   phase1/       ứng dụng nền
   phase2/       tính năng nâng cao
+  phase3/       định danh bằng số điện thoại
   phase-cloud/  đưa lên cloud, chạy song song
   api.md, database.md, sequence-*.md
 ```
@@ -37,3 +38,4 @@ Mỗi thư mục phase có `spec.md` (cần làm gì), `design.md` (thiết kế
 | [Claude.md](Claude.md), [Agent.md](Agent.md) | AI làm việc trong repo thế nào | Đã có |
 | [phase0/](phase0/spec.md), [phase1/](phase1/spec.md) | Đã làm gì, ra sao | Tổng kết lại |
 | [phase2/](phase2/spec.md), [phase-cloud/](phase-cloud/spec.md) | Sắp làm gì | Đang làm |
+| [phase3/](phase3/spec.md) | Đăng ký, đăng nhập bằng số điện thoại (OTP) | Sắp làm |

@@ -1,12 +1,12 @@
 # Sequence diagram: Đối soát (F7) và quét giao dịch treo
 
-> Phụ trách: TV1 Miền. Admin chạy tay qua `POST /api/reconciliation/run`, hoặc chạy định kỳ mỗi ngày bằng `run-reconciliation.js`. Cả hai gọi chung `ReconciliationService.run()`. Quét giao dịch treo ở [mục cuối](#quét-giao-dịch-treo).
+> Phụ trách: TV1 Miền. Admin chạy tay qua `POST /api/reconciliation/run`, hoặc worker chạy định kỳ mỗi ngày. Cả hai gọi chung `ReconciliationService.run()`. Quét giao dịch treo ở [mục cuối](#quét-giao-dịch-treo).
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Admin
-    participant Cron as Cron / Worker (F5)
+    participant Worker as Worker (F5)
     participant API as ReconciliationController
     participant Guard as JwtAuthGuard, RolesGuard
     participant Service as ReconciliationService
@@ -18,7 +18,7 @@ sequenceDiagram
         Guard-->>API: Sai thì 401 / 403
         API->>Service: run(manual, admin)
     else Chạy định kỳ mỗi ngày
-        Cron->>Service: node dist/reconciliation/run-reconciliation.js<br/>run(scheduled)
+        Worker->>Service: run(scheduled), mỗi ngày lúc RECONCILIATION_DAILY_AT_UTC
     end
 
     Service->>DB: BEGIN ISOLATION LEVEL REPEATABLE READ
@@ -42,7 +42,7 @@ sequenceDiagram
             Service->>Service: Log warn
         end
         Service-->>API: 201 báo cáo
-        Service-->>Cron: mã thoát 0 (ok) hoặc 2 (mismatch)
+        Service-->>Worker: báo cáo (chạy định kỳ)
     end
 ```
 
@@ -64,8 +64,8 @@ sequenceDiagram
 | Tình huống | Xử lý | Test e2e |
 |---|---|---|
 | Đối soát chạy đúng lúc đang có chuyển tiền | Mỗi kiểm tra là một câu SQL nên không báo lệch giả. Không khóa bảng, chuyển tiền không bị chặn | 8 |
-| Hai lần đối soát cùng lúc | Advisory lock, lần sau nhận `409`, script thoát mã 1 | 6 |
-| DB lỗi giữa chừng | Transaction rollback, không có báo cáo dở dang. Script thoát mã 1 để cron báo lỗi | |
+| Hai lần đối soát cùng lúc | Advisory lock, lần sau nhận `409`. Worker bỏ qua lần đó, script chạy tay thoát mã 1 | 6 |
+| DB lỗi giữa chừng | Transaction rollback, không có báo cáo dở dang. Worker ghi log lỗi, lần chạy sau vẫn theo lịch | |
 | Lộ credential của app | `banking_app` chỉ `SELECT`, `INSERT`, không sửa, xóa được báo cáo cũ | 7 |
 | Quá nhiều mục lệch | `details` giữ 100 mục mỗi loại và bật `truncated`, các cột đếm vẫn đúng | Unit test |
 
@@ -76,11 +76,11 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Cron as Cron / Worker (F5)
+    participant Worker as Worker (F5)
     participant Service as StuckTransactionsService
     participant DB as PostgreSQL
 
-    Cron->>Service: resolve-stuck-transactions.js (mỗi 5 phút)
+    Worker->>Service: resolve(), mỗi 5 phút
     Service->>DB: BEGIN
     Service->>DB: SELECT transactions processing quá 15 phút<br/>LIMIT 100 FOR UPDATE SKIP LOCKED
     Note over Service,DB: Đang bị tiến trình khác giữ khóa thì bỏ qua, lần sau xử lý
@@ -93,7 +93,7 @@ sequenceDiagram
         Service->>Service: Giữ nguyên, log warn để kiểm tra tay
     end
     Service->>DB: COMMIT
-    Service-->>Cron: mã thoát 0, hoặc 2 nếu còn giao dịch cần kiểm tra tay
+    Service-->>Worker: giao dịch đã hủy, giao dịch cần kiểm tra tay
 ```
 
 | Tình huống | Xử lý | Test e2e |
@@ -106,8 +106,54 @@ sequenceDiagram
 
 ## Lịch chạy
 
-- Tạm thời dùng cron trên EC2:
-  - Đối soát 2 giờ sáng mỗi ngày: `0 2 * * * cd ~/CloudApplicationDevelopment && docker compose exec -T backend node dist/reconciliation/run-reconciliation.js`
-  - Quét giao dịch treo mỗi 5 phút: `*/5 * * * * cd ~/CloudApplicationDevelopment && docker compose exec -T backend node dist/reconciliation/resolve-stuck-transactions.js`
-- Khi worker (F5) xong thì worker gọi `ReconciliationService.run({ trigger: 'scheduled' })` mỗi ngày và `StuckTransactionsService.resolve()` mỗi 5 phút, bỏ cron.
-- Mã thoát 2 (lệch) là tín hiệu để cảnh báo. Gửi email cảnh báo qua outbox làm sau, cùng phần email của worker.
+Worker (`node dist/worker.js`) chạy hai job này cùng với xử lý outbox, code ở `backend/src/worker/scheduled-jobs.runner.ts`.
+
+| Job | Lịch | Khi worker khởi động |
+|---|---|---|
+| Đối soát | Mỗi ngày lúc `RECONCILIATION_DAILY_AT_UTC`, mặc định 19:00 UTC (02:00 giờ Việt Nam) | Lần đối soát định kỳ gần nhất đã quá 24 giờ, hoặc chưa có lần nào, thì chạy bù ngay. Worker tắt đúng lúc đến giờ chạy cũng không mất một ngày đối soát |
+| Quét giao dịch treo | Mỗi `STUCK_SCAN_INTERVAL_MS`, mặc định 5 phút | Chạy ngay một lần |
+
+- Mỗi job chạy xong mới hẹn lần sau, nên một job không chạy chồng lên chính nó. Job lỗi chỉ ghi log, lần sau vẫn chạy theo lịch.
+- Nhiều worker chạy cùng lúc vẫn an toàn: đối soát có khóa advisory, worker không lấy được khóa thì bỏ qua lần đó. Quét giao dịch treo dùng `SKIP LOCKED`.
+- Tắt worker (`SIGTERM`) thì chờ job đang chạy xong rồi mới đóng kết nối DB.
+- `SCHEDULED_JOBS_ENABLED=false` thì worker chỉ xử lý outbox.
+- Script `run-reconciliation.js` và `resolve-stuck-transactions.js` vẫn giữ để chạy tay một lần, ví dụ khi demo hoặc kiểm tra sau sự cố. Mã thoát 0 khi khớp hoặc xong, 2 khi lệch hoặc còn giao dịch cần kiểm tra tay, 1 khi lỗi.
+- Phát hiện lệch hiện ghi log `warn`. Gửi email cảnh báo qua outbox làm sau, cùng phần email của worker.
+
+## Kịch bản demo
+
+Khoảng 5 phút. Cho thấy đối soát bắt được lệch mà tổng số dư không bắt được, giao dịch treo được xử lý, và báo cáo là bằng chứng không sửa được.
+
+**Chuẩn bị**
+- `docker compose up -d --build`. Swagger mở ở `http://localhost:8080/api/docs`; trên server là `https://<DOMAIN>/api/docs`.
+- Đăng nhập trong Swagger hai tab: admin (`admin@bank.local` / `Admin@123`) và auditor (`auditor@bank.local` / `Staff@123`). DB tạo trước khi có tài khoản staff thì seed bỏ qua, phải `db:reset` hoặc thêm tay.
+- Một cửa sổ psql bằng owner: `docker compose exec db psql -U bank -d banking`.
+
+| # | Hành động | Điều người xem thấy |
+|---|---|---|
+| 1 | Admin `POST /api/reconciliation/run` | `201`, `status: "ok"`, `totalBalance: "0.00"`, `mismatchedAccounts: 0` |
+| 2 | psql: `SELECT account_number, balance FROM accounts WHERE account_number IN ('000000000000', '100000000001', '100000000002');` | Tài khoản quỹ `000000000000` âm đúng bằng tổng tiền đã phát cho khách, nên tổng mọi tài khoản bằng 0 |
+| 3 | psql: `UPDATE accounts SET balance = balance + 1 WHERE account_number = '100000000001'; UPDATE accounts SET balance = balance - 1 WHERE account_number = '100000000002';` rồi admin chạy đối soát | `mismatch`, `mismatchedAccounts: 2` nhưng `totalBalance` vẫn `"0.00"`. `details.accountMismatches` ghi `balance` và `ledgerBalance` của từng tài khoản. Chỉ kiểm tổng thì không thấy lệch này |
+| 4 | psql: `UPDATE accounts SET balance = balance + 1 WHERE account_number = '100000000002';` rồi chạy đối soát | Còn 1 tài khoản lệch, `totalBalance: "1.00"`: tiền tự sinh ra trong hệ thống |
+| 5 | psql: `UPDATE accounts SET balance = balance - 1 WHERE account_number = '100000000001';` rồi chạy đối soát | Trở lại `ok`. Mỗi lần chạy là một báo cáo mới, báo cáo lệch trước đó vẫn còn |
+| 6 | psql: tạo giao dịch treo (câu lệnh bên dưới) rồi chạy đối soát | `invalidTransactions: 1`, `problem: "stuck_processing"` |
+| 7 | `docker compose exec backend node dist/reconciliation/resolve-stuck-transactions.js`, rồi psql: `SELECT status, failure_reason FROM transactions WHERE description = 'Demo giao dịch treo';`, rồi chạy đối soát | Log "hủy 1, cần kiểm tra tay 0". Giao dịch thành `failed`, `PROCESSING_TIMEOUT`. Đối soát trở lại `ok`. Có worker chạy thì không cần lệnh này: worker quét mỗi 5 phút, muốn nhanh khi demo thì đặt `STUCK_SCAN_INTERVAL_MS=10000` |
+| 8 | Auditor `GET /api/reconciliation/reports`, rồi auditor `POST /api/reconciliation/run` | Auditor xem được các báo cáo vừa tạo, mới nhất trước. Chạy đối soát thì `403 FORBIDDEN` |
+| 9 | psql: `SELECT action, actor_role, metadata->>'status' FROM audit_logs WHERE action IN ('reconciliation_run', 'transaction_timed_out') ORDER BY created_at DESC LIMIT 5;` | Mỗi lần admin chạy có `reconciliation_run` kèm kết quả. Giao dịch bị hủy có `transaction_timed_out` với actor `system` |
+| 10 | `docker compose exec db psql -U bank_app -d banking -c "DELETE FROM reconciliation_reports"` | `permission denied`: lộ credential của app cũng không xóa được báo cáo lệch |
+
+Câu lệnh tạo giao dịch treo ở bước 6, giả lập service chết khi giao dịch đang `processing` từ 20 phút trước:
+
+```sql
+INSERT INTO transactions (type, status, from_account_id, to_account_id, amount, description, initiated_by, created_at)
+SELECT 'transfer', 'processing', a.id, b.id, 50000, 'Demo giao dịch treo', a.user_id, now() - interval '20 minutes'
+FROM accounts a, accounts b
+WHERE a.account_number = '100000000001' AND b.account_number = '100000000002';
+```
+
+**Ý cần nói**
+- Bước 3 và 4 là lý do có kiểm tra (1) cho từng tài khoản bên cạnh kiểm tra (2) tổng bằng 0.
+- Đối soát không khóa bảng và không báo lệch giả khi đang có chuyển tiền. Phần này không demo trực tiếp, bằng chứng là test e2e số 8.
+- Bước 7: job chỉ tự hủy khi chắc chắn chưa có tiền đi, tức chưa có dòng sổ cái. Đã có sổ cái thì để người kiểm tra (test e2e số 3 của `stuck-transactions`).
+
+**Sau demo:** số dư đã trả lại ở bước 5. Giao dịch demo ở trạng thái `failed` và không có sổ cái nên đối soát lần sau vẫn `ok`; muốn dọn hẳn thì `npm run db:reset`.
