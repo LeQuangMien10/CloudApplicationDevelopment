@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  Clock3,
   CreditCard,
   LockKeyhole,
   LockKeyholeOpen,
@@ -10,6 +9,8 @@ import {
   ShieldAlert,
   Wallet,
 } from "lucide-react";
+import { FraudFlagsPanel } from "../components/FraudFlagsPanel";
+import { OperatorDepositPanel } from "../components/OperatorDepositPanel";
 import { api, ApiError } from "../services/api";
 
 type AccountStatus = "active" | "frozen" | "closed";
@@ -55,10 +56,11 @@ const statusBadges = {
   closed: { label: "Đã đóng", color: "bg-slate-100 text-slate-700" },
 };
 
-const pendingSections = [
-  { label: "Xử lý cảnh báo (F6)", icon: ShieldAlert },
-  { label: "Nạp tiền mô phỏng", icon: Wallet },
-];
+const tabs = [
+  { id: "accounts", label: "Tra cứu & Khóa/Mở tài khoản", icon: Search },
+  { id: "fraud", label: "Xử lý cảnh báo (F6)", icon: ShieldAlert },
+  { id: "deposit", label: "Nạp tiền mô phỏng", icon: Wallet },
+] as const;
 
 function groupAccountNumber(value: string) {
   return value.replace(/(\d{4})(?=\d)/g, "$1 ");
@@ -85,6 +87,7 @@ function accountError(error: unknown, fallback: string) {
 }
 
 export function OperatorPage() {
+  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("accounts");
   const [accountNumber, setAccountNumber] = useState("");
   const [account, setAccount] = useState<OperatorAccount | null>(null);
   const [lookupError, setLookupError] = useState("");
@@ -175,28 +178,52 @@ export function OperatorPage() {
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
       <header>
         <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Quản lý tài khoản</h1>
-        <p className="mt-1 text-sm text-slate-600">Tra cứu và cập nhật trạng thái tài khoản thanh toán.</p>
+        <p className="mt-1 text-sm text-slate-600">Tra cứu tài khoản, cập nhật trạng thái, xử lý cảnh báo và nạp tiền mô phỏng.</p>
       </header>
 
-      <ul aria-label="Chức năng quản lý tài khoản" className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:grid-cols-3">
-        <li aria-current="true" className="flex items-center gap-2 rounded-xl bg-slate-900 px-3 py-2.5 text-sm font-semibold text-white">
-          <Search aria-hidden="true" size={17} className="shrink-0 text-sky-300" />
-          Tra cứu &amp; Khóa/Mở tài khoản
-        </li>
-        {pendingSections.map(({ label, icon: Icon }) => (
-          <li key={label} aria-disabled="true" className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
+      <div
+        role="tablist"
+        aria-label="Chức năng quản lý tài khoản"
+        className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:grid-cols-3"
+        onKeyDown={(event) => {
+          const currentIndex = tabs.findIndex(({ id }) => id === tab);
+          let nextIndex: number;
+          if (event.key === "Home") nextIndex = 0;
+          else if (event.key === "End") nextIndex = tabs.length - 1;
+          else if (event.key === "ArrowLeft") nextIndex = (currentIndex + tabs.length - 1) % tabs.length;
+          else if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
+          else return;
+          const next = tabs[nextIndex].id;
+          event.preventDefault();
+          setTab(next);
+          document.getElementById("operator-tab-" + next)?.focus();
+        }}
+      >
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={"operator-tab-" + id}
+            aria-controls={"operator-panel-" + id}
+            aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)}
+            className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-selected:bg-slate-900 aria-selected:text-white"
+          >
             <Icon aria-hidden="true" size={17} className="shrink-0" />
-            <span>
-              <span className="block font-medium">{label}</span>
-              <span className="flex items-center gap-1 text-xs text-slate-500">
-                <Clock3 aria-hidden="true" size={12} /> Chờ API backend
-              </span>
-            </span>
-          </li>
+            {label}
+          </button>
         ))}
-      </ul>
+      </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-12">
+      <div
+        id="operator-panel-accounts"
+        role="tabpanel"
+        aria-labelledby="operator-tab-accounts"
+        hidden={tab !== "accounts"}
+        className={tab === "accounts" ? "grid items-start gap-6 lg:grid-cols-12" : "hidden"}
+      >
         <section aria-labelledby="operator-lookup-title" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-5">
           <h2 id="operator-lookup-title" className="text-lg font-semibold text-slate-900">Tra cứu tài khoản</h2>
           <form onSubmit={lookupAccount} className="mt-4 space-y-4">
@@ -331,6 +358,12 @@ export function OperatorPage() {
           </div>
         )}
       </div>
+      <section id="operator-panel-fraud" role="tabpanel" aria-labelledby="operator-tab-fraud" hidden={tab !== "fraud"}>
+        {tab === "fraud" && <FraudFlagsPanel canReview={true} />}
+      </section>
+      <section id="operator-panel-deposit" role="tabpanel" aria-labelledby="operator-tab-deposit" hidden={tab !== "deposit"}>
+        <OperatorDepositPanel />
+      </section>
     </div>
   );
 }
