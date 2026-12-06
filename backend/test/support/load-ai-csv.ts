@@ -76,4 +76,8 @@ export async function loadAiCsv(m: EntityManager, dir: string): Promise<void> {
       ],
     );
   }
+  // Trigger cân sổ là DEFERRABLE INITIALLY DEFERRED, chỉ chạy lúc commit. Caller dùng inRollback
+  // nên không bao giờ commit: ép kiểm tra ngay tại đây, sổ lệch thì nạp lỗi luôn. Phải đặt sau
+  // khi nạp xong, vì giao dịch completed chỉ hợp lệ khi đã có dòng sổ cái.
+  await m.query('SET CONSTRAINTS ALL IMMEDIATE');
 }
