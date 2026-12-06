@@ -119,18 +119,20 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Trigger `prevent_ledger_entry_mutation`, `prevent_audit_log_mutation` chặn `UPDATE`, `DELETE`, `TRUNCATE` **kể cả với owner**. Ngoại lệ duy nhất: thành viên của role `ledger_maintainer` hoặc `audit_maintainer` bật `app.ledger_maintenance` hoặc `app.audit_maintenance` trong transaction. Đây là lối thoát có kiểm soát để xử lý sự cố.
 - Hàm trigger cố định `search_path` (pg_temp xếp cuối) để chống tấn công qua `search_path`.
 - Đối soát hằng ngày (F7) phát hiện số dư bị sửa thẳng trong DB mà không qua sổ cái, kể cả khi tổng số dư vẫn bằng 0.
+- **Bảo trì bắt buộc qua script có vết audit (F11 kế thừa từ review threat model):** `npm run db:maintenance -- --scope ledger\|audit --file ops.sql --reason "..." --operator "..."`. Script mở transaction, bật `app.ledger_maintenance`/`app.audit_maintenance`, chạy SQL của file rồi ghi 1 dòng audit (`ledger_maintenance_used` / `audit_maintenance_used`, metadata: ai chạy, lý do, file) — tất cả commit cùng nhau: SQL lỗi rollback cả log, log được ghi thì SQL đã chạy trong cùng transaction. Xem `docs/database.md` mục "Bảo trì bắt buộc qua script".
 
 **Bằng chứng:**
 - Migration: `backend/src/database/migrations/1760500000002-RestrictLedgerMutation.ts`, `1760600000002-CreateAuditLogs.ts`.
 - `backend/test/audit.e2e-spec.ts`: "bảo vệ DB: bank_app không có quyền UPDATE/DELETE, owner bị trigger chặn".
 - `backend/test/transfer.e2e-spec.ts` test 1b: sổ cái chỉ cho `INSERT`.
 - `backend/test/reconciliation.e2e-spec.ts` test 2, 3: phát hiện số dư bị sửa thẳng; test 7: ứng dụng không sửa, xóa được báo cáo đối soát.
-- Quy ước: `docs/database.md`, các mục "Sổ cái chỉ thêm dòng", "Audit log chỉ thêm dòng", "User database".
+- `backend/test/maintenance.e2e-spec.ts`: bảo trì qua script ghi vết audit kèm metadata người chạy + lý do; SQL lỗi rollback toàn bộ, không để lại vết cho đợt thất bại.
+- `backend/src/database/maintenance.spec.ts`: unit — đúng chế độ theo scope, audit cùng transaction, thất bại không ghi vết.
+- Quy ước: `docs/database.md`, các mục "Sổ cái chỉ thêm dòng", "Audit log chỉ thêm dòng", "Bảo trì bắt buộc qua script", "User database".
 - Kiểm tra tay: `docs/phase1/kiem-thu-phase-1.md` mục 6.3 đến 6.5.
 
 **Khoảng trống còn lại:**
-- Owner `bank` vẫn là điểm tin cậy duy nhất có thể mở khóa trigger. Đây là thiết kế có chủ đích, vì cần cho dọn dữ liệu test.
-- DB chưa ghi lại ai bật `app.ledger_maintenance` hay `app.audit_maintenance`. Khi chạy thật nên bật log câu lệnh của PostgreSQL (`log_statement`).
+- Owner `bank` vẫn là điểm tin cậy duy nhất có thể mở khóa trigger. Đây là thiết kế có chủ đích, vì cần cho dọn dữ liệu test. Script bảo trì đã ghi vết ai chạy + lý do vào `audit_logs`, nhưng không thể chống owner sửa SQL tay ngoài script — còn lại ở mức chấp nhận, khi chạy thật nên bật `log_statement` của PostgreSQL để có thêm bằng chứng tầng DB.
 
 ---
 
