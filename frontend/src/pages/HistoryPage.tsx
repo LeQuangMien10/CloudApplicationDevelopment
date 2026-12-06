@@ -1,227 +1,381 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Copy, History, X } from "lucide-react";
 import { api } from "../services/api";
-import { AlertCircle, ChevronLeft, ChevronRight, History } from "lucide-react";
+
+interface TransactionParty {
+  id: string;
+  accountNumber: string;
+  user: { fullName: string } | null;
+}
 
 interface TransactionItem {
   id: string;
-  type?: "transfer" | "deposit";
-  fromAccountId?: string;
-  toAccountId?: string;
-  toAccountNumber?: string;
-  amount: string | number;
-  description?: string;
-  memo?: string;
+  type: "transfer" | "deposit";
+  toAccountId: string;
+  amount: string;
+  description: string | null;
   status: string;
   createdAt: string;
-  toAccount?: {
-    accountNumber?: string;
-    user?: {
-      fullName?: string;
-    };
-  };
+  fromAccount?: TransactionParty | null;
+  toAccount?: TransactionParty | null;
 }
 
-export const HistoryPage: React.FC = () => {
-  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const limit = 10;
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+interface TransactionsResponse {
+  transactions: TransactionItem[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+type AccountState =
+  | { status: "loading" }
+  | { status: "ready"; id: string | null }
+  | { status: "error"; message: string };
+
+type HistoryState =
+  | { status: "loading" }
+  | { status: "ready"; transactions: TransactionItem[] }
+  | { status: "error"; message: string };
+
+type Direction = "all" | "incoming" | "outgoing";
+
+interface DisplayTransaction {
+  tx: TransactionItem;
+  incoming: boolean;
+  counterparty: TransactionParty | null | undefined;
+}
+
+const directions: { value: Direction; label: string }[] = [
+  { value: "all", label: "Tất cả" },
+  { value: "incoming", label: "Tiền vào" },
+  { value: "outgoing", label: "Tiền ra" },
+];
+
+const pageSize = 10;
+const numberFormat = new Intl.NumberFormat("vi-VN");
+const statusBadges = {
+  completed: { label: "Thành công", color: "bg-emerald-50 text-emerald-700" },
+  processing: { label: "Đang xử lý", color: "bg-amber-50 text-amber-700" },
+  failed: { label: "Thất bại", color: "bg-rose-50 text-rose-700" },
+};
+
+function StatusBadge({ status }: { status: string }) {
+  const normalized = status.toLowerCase();
+  const { label, color } =
+    normalized === "completed" || normalized === "processing" || normalized === "failed"
+      ? statusBadges[normalized]
+      : { label: status, color: "bg-slate-100 text-slate-600" };
+  return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${color}`}>{label}</span>;
+}
+
+function formatAmount(value: string, incoming: boolean) {
+  // Định dạng trực tiếp chuỗi numeric để giữ chính xác số tiền lớn.
+  const [whole, fractional = ""] = value.split(".");
+  const fraction = fractional.replace(/0+$/, "");
+  return `${incoming ? "+" : "−"} ${numberFormat.format(BigInt(whole))}${fraction ? `,${fraction}` : ""} ₫`;
+}
+
+function formatDate(value: string) {
+  return value ? new Date(value).toLocaleString("vi-VN") : "—";
+}
+
+function counterpartyName({ tx, counterparty }: DisplayTransaction) {
+  return counterparty?.user?.fullName || (tx.type === "deposit" ? "Nguồn nạp tiền" : "—");
+}
+
+function ReceiptDialog({ transaction, onClose }: {
+  transaction: DisplayTransaction;
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [copyFeedback, setCopyFeedback] = useState<{ copied: boolean } | null>(null);
+  const { tx, incoming, counterparty } = transaction;
 
   useEffect(() => {
-    const fetchHistory = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-
-        // Gọi API theo đúng query của ListTransactionsQuery
-        const res = await api.get("/transactions", {
-          params: { page, limit },
-        });
-
-        // Bóc tách đúng key "transactions" và "total" do backend trả về
-        const list = res.data?.transactions || [];
-        setTransactions(Array.isArray(list) ? list : []);
-        setTotal(res.data?.total || 0);
-      } catch (err: unknown) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : "Không thể tải lịch sử giao dịch";
-        setError(message);
-        setTransactions([]);
-      } finally {
-        setLoading(false);
-      }
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
+  }, []);
 
-    fetchHistory();
-  }, [page]);
+  useEffect(() => {
+    if (!copyFeedback) return;
+    const timeout = window.setTimeout(() => setCopyFeedback(null), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [copyFeedback]);
 
-  const totalPages = Math.ceil(total / limit) || 1;
-
-  // Helper hiển thị số tài khoản đích an toàn
-  const getDestinationDisplay = (tx: TransactionItem) => {
-    // 1. Nếu là nạp tiền
-    if (tx.type === "deposit") {
-      return (
-        <span className="text-emerald-600 font-medium">Tài khoản của tôi</span>
-      );
+  async function copyTransactionId() {
+    try {
+      await navigator.clipboard.writeText(tx.id);
+      setCopyFeedback({ copied: true });
+    } catch {
+      setCopyFeedback({ copied: false });
     }
-
-    // 2. Nếu có thông tin User của tài khoản đích do Backend trả về
-    const recipientName = tx.toAccount?.user?.fullName;
-    const recipientAccNum = tx.toAccount?.accountNumber;
-
-    if (recipientName) {
-      return (
-        <div>
-          <p className="font-semibold text-slate-800">{recipientName}</p>
-          <p className="text-xs text-slate-400 font-mono">
-            {recipientAccNum || tx.toAccountNumber}
-          </p>
-        </div>
-      );
-    }
-
-    // 3. Fallback nếu chỉ có số tài khoản hoặc ID
-    if (recipientAccNum)
-      return <span className="font-mono">{recipientAccNum}</span>;
-    if (tx.toAccountId)
-      return <span className="font-mono">{tx.toAccountId.slice(0, 8)}...</span>;
-    return "---";
-  };
+  }
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
-          <History size={24} />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">
-            Lịch sử giao dịch
-          </h1>
-          <p className="text-sm text-slate-500">Tổng số: {total} giao dịch</p>
-        </div>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60"
+    >
+      <div>
+        <header className="bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 p-5 text-white sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={titleId} className="text-lg font-semibold">Chi tiết giao dịch</h2>
+            <button
+              type="button"
+              aria-label="Đóng chi tiết giao dịch"
+              onClick={onClose}
+              className="rounded-lg p-2 text-slate-200 hover:bg-white/10"
+            >
+              <X aria-hidden="true" size={20} />
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <p className={`break-all text-2xl font-bold tabular-nums sm:text-3xl ${incoming ? "text-emerald-300" : "text-white"}`}>
+              {formatAmount(tx.amount, incoming)}
+            </p>
+            <StatusBadge status={tx.status} />
+          </div>
+        </header>
+
+        <dl className="divide-y divide-slate-100 px-5 py-2 text-sm sm:px-6">
+          <div className="py-3">
+            <dt className="text-slate-600">Mã giao dịch</dt>
+            <dd className="mt-1 flex flex-wrap items-center gap-2 font-mono">
+              <span className="min-w-0 break-all">{tx.id}</span>
+              <button
+                type="button"
+                onClick={() => void copyTransactionId()}
+                aria-label="Sao chép mã giao dịch"
+                title="Sao chép mã giao dịch"
+                className="rounded-lg p-2 text-blue-700 hover:bg-blue-50"
+              >
+                {copyFeedback?.copied ? <Check aria-hidden="true" size={17} /> : <Copy aria-hidden="true" size={17} />}
+              </button>
+            </dd>
+            <dd role="status" className="min-h-4 text-xs text-slate-600">
+              {copyFeedback && (copyFeedback.copied ? "Đã sao chép" : "Không thể sao chép")}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-3">
+            <dt className="text-slate-600">Loại giao dịch</dt>
+            <dd className="font-medium">{tx.type === "deposit" ? "Nạp tiền" : "Chuyển khoản"}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-3">
+            <dt className="shrink-0 text-slate-600">{incoming ? "Bên gửi" : "Bên nhận"}</dt>
+            <dd className="min-w-0 text-right">
+              <span className="block break-words font-medium">{counterpartyName(transaction)}</span>
+              {counterparty?.accountNumber && (
+                <span className="block font-mono text-xs text-slate-600">{counterparty.accountNumber}</span>
+              )}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-3">
+            <dt className="text-slate-600">Thời gian</dt>
+            <dd className="text-right">{formatDate(tx.createdAt)}</dd>
+          </div>
+          <div className="py-3">
+            <dt className="text-slate-600">Nội dung</dt>
+            <dd className="mt-1 whitespace-pre-wrap break-words">{tx.description || "—"}</dd>
+          </div>
+        </dl>
       </div>
+    </dialog>
+  );
+}
 
-      {error && (
-        <div className="flex items-center gap-3 p-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-sm">
-          <AlertCircle size={20} className="flex-shrink-0 text-amber-600" />
-          <span>{error}</span>
+export function HistoryPage() {
+  const [account, setAccount] = useState<AccountState>({ status: "loading" });
+  const [history, setHistory] = useState<HistoryState>({ status: "loading" });
+  const [total, setTotal] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const [direction, setDirection] = useState<Direction>("all");
+  const [selected, setSelected] = useState<DisplayTransaction | null>(null);
+  const accountId = account.status === "ready" ? account.id : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api.get<{ id: string }[]>("/accounts/me", { signal })
+      .then(({ data }) => {
+        if (!signal.aborted) setAccount({ status: "ready", id: data[0]?.id ?? null });
+      })
+      .catch((error: unknown) => {
+        if (!signal.aborted) setAccount({
+          status: "error",
+          message: error instanceof Error ? error.message : "Không thể tải thông tin tài khoản",
+        });
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!accountId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api.get<TransactionsResponse>("/transactions", {
+      params: { page, limit: pageSize, accountId },
+      signal,
+    })
+      .then(({ data }) => {
+        if (signal.aborted) return;
+        setHistory({ status: "ready", transactions: data.transactions });
+        setTotal(data.total);
+      })
+      .catch((error: unknown) => {
+        if (!signal.aborted) setHistory({
+          status: "error",
+          message: error instanceof Error ? error.message : "Không thể tải lịch sử giao dịch",
+        });
+      });
+    return () => controller.abort();
+  }, [accountId, page]);
+
+  const loading = account.status === "loading" || (accountId !== null && history.status === "loading");
+  const error = account.status === "error" ? account.message : history.status === "error" ? history.message : null;
+  const pageItems = history.status === "ready"
+    ? history.transactions.map((tx): DisplayTransaction => {
+        const incoming = tx.type === "deposit" || (tx.toAccount?.id ?? tx.toAccountId) === accountId;
+        return { tx, incoming, counterparty: incoming ? tx.fromAccount : tx.toAccount };
+      })
+    : [];
+  const displayed = pageItems.filter(({ incoming }) => direction === "all" || incoming === (direction === "incoming"));
+  const totalPages = Math.max(1, Math.ceil((total ?? 0) / pageSize));
+
+  function goToPage(nextPage: number) {
+    setHistory({ status: "loading" });
+    setPage(nextPage);
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
+      <header className="flex items-center gap-3">
+        <span className="rounded-xl bg-blue-50 p-2.5 text-blue-700">
+          <History aria-hidden="true" size={23} />
+        </span>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Lịch sử giao dịch</h1>
+          {total !== null && <p className="mt-1 text-sm text-slate-600">Tổng số: {numberFormat.format(total)} giao dịch</p>}
         </div>
-      )}
+      </header>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6">
+          <div role="group" aria-label="Lọc giao dịch trên trang" className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+            {directions.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={direction === value}
+                onClick={() => setDirection(value)}
+                className="rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-white/70 aria-pressed:bg-white aria-pressed:text-blue-800 aria-pressed:shadow-sm"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {!loading && !error && (
+            <p role="status" className="text-sm tabular-nums text-slate-600">
+              Hiển thị {displayed.length}/{pageItems.length} giao dịch trên trang
+            </p>
+          )}
+        </div>
+
+        <div className="overflow-x-auto" aria-busy={loading}>
+          <table className="w-full min-w-180 text-left text-sm">
+            <thead className="border-y border-slate-100 bg-slate-50 text-slate-600">
               <tr>
-                <th className="py-3.5 px-4 font-semibold">Mã GD</th>
-                <th className="py-3.5 px-4 font-semibold">Tài khoản đích</th>
-                <th className="py-3.5 px-4 font-semibold">Số tiền (VND)</th>
-                <th className="py-3.5 px-4 font-semibold">Nội dung</th>
-                <th className="py-3.5 px-4 font-semibold">Trạng thái</th>
-                <th className="py-3.5 px-4 font-semibold">Thời gian</th>
+                <th scope="col" className="px-4 py-3 font-semibold sm:pl-6">Đối tác</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Số tiền</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Nội dung</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Trạng thái</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Thời gian</th>
+                <th scope="col" className="px-4 py-3"><span className="sr-only">Thao tác</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? (
+              {loading || error || displayed.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    <span className="inline-block animate-pulse">
-                      Đang tải lịch sử giao dịch...
-                    </span>
+                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-600">
+                    {loading ? (
+                      <span role="status">Đang tải lịch sử giao dịch...</span>
+                    ) : error ? (
+                      <span role="alert" className="inline-flex items-center gap-2 text-rose-700">
+                        <AlertCircle aria-hidden="true" size={17} /> {error}
+                      </span>
+                    ) : direction === "all" ? "Chưa có giao dịch nào được ghi nhận."
+                      : "Không có giao dịch phù hợp trên trang này."}
                   </td>
                 </tr>
-              ) : transactions.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    Chưa có giao dịch nào được ghi nhận
-                  </td>
-                </tr>
-              ) : (
-                transactions.map((tx) => {
-                  const isDeposit = tx.type === "deposit";
-                  const statusUpper = tx.status?.toUpperCase();
-
-                  return (
-                    <tr key={tx.id} className="hover:bg-slate-50 transition">
-                      <td className="py-3.5 px-4 font-mono text-xs text-slate-500">
-                        {tx.id ? `${tx.id.slice(0, 8)}...` : "---"}
-                      </td>
-
-                      {/* Cột tài khoản đích */}
-                      <td className="py-3.5 px-4 font-mono text-sm text-slate-700">
-                        {getDestinationDisplay(tx)}
-                      </td>
-
-                      {/* Cột số tiền: Phân biệt Tiền vào (+) xanh lá, Tiền ra (-) đen */}
-                      <td
-                        className={`py-3.5 px-4 font-bold ${isDeposit ? "text-emerald-600" : "text-slate-900"}`}
+              ) : displayed.map((item) => {
+                const { tx, incoming, counterparty } = item;
+                return (
+                  <tr key={tx.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3.5 sm:pl-6">
+                      <p className="font-semibold text-slate-900">{counterpartyName(item)}</p>
+                      {counterparty?.accountNumber && (
+                        <p className="font-mono text-xs text-slate-600">{counterparty.accountNumber}</p>
+                      )}
+                    </td>
+                    <td className={`whitespace-nowrap px-4 py-3.5 font-semibold tabular-nums ${incoming ? "text-emerald-700" : "text-slate-900"}`}>
+                      {formatAmount(tx.amount, incoming)}
+                    </td>
+                    <td className="max-w-48 truncate px-4 py-3.5 text-slate-600">{tx.description || "—"}</td>
+                    <td className="px-4 py-3.5"><StatusBadge status={tx.status} /></td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">{formatDate(tx.createdAt)}</td>
+                    <td className="px-4 py-3.5 text-right sm:pr-6">
+                      <button
+                        type="button"
+                        onClick={() => setSelected(item)}
+                        aria-label={`Chi tiết giao dịch ${tx.id}`}
+                        className="whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50"
                       >
-                        {isDeposit ? "+" : "-"}{" "}
-                        {new Intl.NumberFormat("vi-VN").format(
-                          Number(tx.amount || 0),
-                        )}{" "}
-                        đ
-                      </td>
-
-                      <td className="py-3.5 px-4 text-slate-600 max-w-xs truncate">
-                        {tx.description || "Chuyển tiền"}
-                      </td>
-
-                      {/* Cột trạng thái: Chữ hoa/thường đều khớp màu xanh */}
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                            statusUpper === "COMPLETED"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : statusUpper === "PROCESSING"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-rose-100 text-rose-800"
-                          }`}
-                        >
-                          {tx.status}
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 px-4 text-slate-400 text-xs">
-                        {tx.createdAt
-                          ? new Date(tx.createdAt).toLocaleString("vi-VN")
-                          : "---"}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
+                        Chi tiết
+                      </button>
+                      <p className="font-mono text-xs text-slate-500">{tx.id.slice(0, 8)}…</p>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
 
-        {/* Phân trang */}
-        <div className="p-4 border-t border-slate-100 flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 p-4 text-sm sm:px-6">
           <button
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page === 1 || loading}
-            className="flex items-center gap-1 px-3.5 py-1.5 text-sm font-medium border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            type="button"
+            onClick={() => goToPage(page - 1)}
+            disabled={page <= 1 || loading}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <ChevronLeft size={16} /> Trang trước
+            <ChevronLeft aria-hidden="true" size={16} /> Trang trước
           </button>
-          <span className="text-sm font-medium text-slate-600">
-            Trang {page} / {totalPages}
-          </span>
+          <span className="font-medium tabular-nums text-slate-600">Trang {page} / {totalPages}</span>
           <button
-            onClick={() => setPage((p) => p + 1)}
+            type="button"
+            onClick={() => goToPage(page + 1)}
             disabled={page >= totalPages || loading}
-            className="flex items-center gap-1 px-3.5 py-1.5 text-sm font-medium border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Trang sau <ChevronRight size={16} />
+            Trang sau <ChevronRight aria-hidden="true" size={16} />
           </button>
         </div>
-      </div>
+      </section>
+      {selected && <ReceiptDialog key={selected.tx.id} transaction={selected} onClose={() => setSelected(null)} />}
     </div>
   );
-};
+}

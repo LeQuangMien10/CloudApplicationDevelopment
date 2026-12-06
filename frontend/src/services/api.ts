@@ -8,16 +8,28 @@ export interface ApiErrorResponse {
   details?: unknown;
 }
 
-/** Lỗi đã có response từ server: giữ lại mã lỗi và HTTP status để màn hình xử lý theo từng loại. */
+/** Giữ lại dữ liệu lỗi từ server để màn hình xử lý theo từng loại. */
 export class ApiError extends Error {
   code?: string;
   status?: number;
+  details?: unknown;
 
-  constructor(message: string, code?: string, status?: number) {
+  constructor(message: string, code?: string, status?: number, details?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.details = details;
+  }
+
+  get retryAfter(): number | undefined {
+    if (!this.details || typeof this.details !== 'object' || !('retryAfter' in this.details)) {
+      return undefined;
+    }
+    const { retryAfter } = this.details;
+    if (typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.ceil(retryAfter);
+    }
   }
 }
 
@@ -43,13 +55,17 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiErrorResponse>) => {
-    const isLoginRequest = error.config?.url?.includes('/auth/login');
+    const requestUrl = error.config?.url;
+    const isLoginRequest = requestUrl === '/auth/login';
     const errorCode = error.response?.data?.code;
 
     // Xử lý khi token hết hạn hoặc tài khoản bị khóa (401 USER_LOCKED)
     if (error.response?.status === 401 && !isLoginRequest) {
-      useAuthStore.getState().logout();
-      window.location.href = '/login';
+      // App và LoginPage tự xử lý lỗi hồ sơ để giữ thông báo trên form đăng nhập.
+      if (requestUrl !== '/auth/me') {
+        useAuthStore.getState().logout();
+        window.location.href = '/login';
+      }
       return Promise.reject(new Error(errorCode === 'USER_LOCKED' ? 'Tài khoản của bạn đã bị khóa' : 'Phiên đăng nhập đã hết hạn'));
     }
 
@@ -59,6 +75,6 @@ api.interceptors.response.use(
     }
 
     const message = error.response?.data?.message || error.message || 'Lỗi hệ thống';
-    return Promise.reject(new ApiError(message, errorCode, error.response?.status));
+    return Promise.reject(new ApiError(message, errorCode, error.response?.status, error.response?.data?.details));
   }
 );
