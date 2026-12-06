@@ -1,0 +1,119 @@
+import { INestApplication } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { AppModule } from '../src/app.module.js';
+import { setupApp } from '../src/app.setup.js';
+
+// Ma trận phân quyền endpoint × vai trò — phủ các cặp chưa có e2e riêng.
+// Toàn bộ hành vi phản ánh CODE THẬT, docs: docs/ma-tran-endpoint-vai-tro.md
+describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
+  let app: INestApplication<App>;
+  let tokens: Record<string, string>;
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleFixture.createNestApplication();
+    setupApp(app);
+    await app.init();
+
+    const login = async (identifier: string, password: string) => {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/login')
+        .send({ identifier, password })
+        .expect(200);
+      return res.body.accessToken as string;
+    };
+    tokens = {
+      customer: await login('an@example.com', 'Password@123'),
+      operator: await login('operator@bank.local', 'Staff@123'),
+      auditor: await login('auditor@bank.local', 'Staff@123'),
+      admin: await login('admin@bank.local', 'Admin@123'),
+    };
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  function get(path: string, token?: string) {
+    const req = request(app.getHttpServer()).get(path);
+    return token ? req.set('Authorization', `Bearer ${token}`) : req;
+  }
+
+  function post(path: string, token?: string, body?: Record<string, unknown>) {
+    const req = request(app.getHttpServer()).post(path);
+    return token ? req.set('Authorization', `Bearer ${token}`) : req.send(body ?? {});
+  }
+
+  it('POST /reconciliation/run: customer và operator 403 (auditor/admin đã phủ ở reconciliation.e2e)', async () => {
+    for (const role of ['customer', 'operator']) {
+      const res = await post('/api/reconciliation/run', tokens[role]).expect(
+        403,
+      );
+      expect(res.body.code).toBe('FORBIDDEN');
+    }
+  });
+
+  it('/accounts/me: operator/auditor trả mảng rỗng; admin thấy tài khoản quỹ; customer thấy tài khoản mình', async () => {
+    for (const role of ['operator', 'auditor']) {
+      const res = await get('/api/accounts/me', tokens[role]).expect(200);
+      expect(res.body).toEqual([]);
+    }
+    // admin sở hữu tài khoản quỹ 000000000000 (seed); /accounts/me không trả isSystem
+    const adminMe = await get('/api/accounts/me', tokens.admin).expect(200);
+    expect(adminMe.body).toHaveLength(1);
+    expect(adminMe.body[0]).toMatchObject({ accountNumber: '000000000000' });
+
+    const me = await get('/api/accounts/me', tokens.customer).expect(200);
+    expect(me.body).toHaveLength(1);
+    expect(me.body[0].accountNumber).not.toBe('000000000000');
+  });
+
+  it('GET /transactions: operator/auditor 404 ACCOUNT_NOT_FOUND (hành vi code thật — xem mục lệch api.md trong ma trận); admin đi qua quỹ thì 200', async () => {
+    for (const role of ['operator', 'auditor']) {
+      const res = await get('/api/transactions', tokens[role]).expect(404);
+      expect(res.body.code).toBe('ACCOUNT_NOT_FOUND');
+    }
+    // admin sở hữu tài khoản quỹ — history của quỹ (có deposit từ các e2e)
+    await get('/api/transactions', tokens.admin).expect(200);
+    await get('/api/transactions', tokens.customer).expect(200);
+  });
+
+  it('GET /transactions/:id: staff 404 TRANSACTION_NOT_FOUND (staff không nằm ở hai bên giao dịch)', async () => {
+    // lấy một giao dịch của customer An làm id mẫu
+    const list = await get('/api/transactions', tokens.customer).expect(200);
+    const txId = list.body.transactions[0].id;
+    expect(txId).toBeTruthy();
+
+    const res = await get(`/api/transactions/${txId}`, tokens.operator).expect(
+      404,
+    );
+    expect(res.body.code).toBe('TRANSACTION_NOT_FOUND');
+    await get(`/api/transactions/${txId}`, tokens.customer).expect(200);
+  });
+
+  it('tra cứu staff: operator thấy số dư, auditor không (GET /operator/accounts?accountNumber=)', async () => {
+    const operatorView = await get(
+      '/api/operator/accounts?accountNumber=100000000001',
+      tokens.operator,
+    ).expect(200);
+    expect(operatorView.body).toHaveProperty('balance');
+
+    const auditorView = await get(
+      '/api/operator/accounts?accountNumber=100000000001',
+      tokens.auditor,
+    ).expect(200);
+    expect(auditorView.body).not.toHaveProperty('balance');
+
+    // endpoint /accounts/lookup dùng cho màn hình chuyển khoản: mọi vai trò
+    // đăng nhập đều chỉ nhận 3 trường, không có balance
+    const customerView = await get(
+      '/api/accounts/lookup/100000000002',
+      tokens.customer,
+    ).expect(200);
+    expect(customerView.body).not.toHaveProperty('balance');
+  });
+});

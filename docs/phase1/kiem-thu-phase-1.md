@@ -127,6 +127,53 @@ Tài khoản mẫu: `an@example.com`, `binh@example.com`, `chi@example.com` (m�
 | 5e.7 | Đăng nhập đúng giữa chuỗi sai (chưa đủ 5 lần) rồi sai tiếp 4 lần nữa, đăng nhập đúng | Vẫn vào được — thành công giữa chừng đưa bộ đếm về 0 | [ ] | |
 | 5e.8 | `docker compose exec db psql -U bank -d banking -c "UPDATE login_attempts SET success = true WHERE email_norm = '...';"` bằng user `bank` | Sửa được (owner), còn bằng `bank_app` thì lỗi `permission denied` | [ ] | |
 
+## 5f. Đăng ký bằng số điện thoại, xác minh OTP (F11, làm bằng Swagger)
+
+Chạy với `OTP_SANDBOX=true` trong `.env` để Swagger đọc được mã từ response.
+
+| # | Thao tác | Kết quả mong đợi | Đạt | Ghi chú |
+|---|---|---|---|---|
+| 5f.1 | `POST /api/auth/otp/request` với SĐT mới dạng `0901234567` | `200` kèm `debugCode` 6 số (sandbox), console backend in `[SMS -> 84901234567] Ma OTP: ...` | [ ] | |
+| 5f.2 | Xin lại mã ngay cho cùng SĐT | `429 RATE_LIMITED` kèm `details.retryAfter` ≤ 60 (cooldown theo SĐT) | [ ] | |
+| 5f.3 | Xin mã cho SĐT seed `84901234567` (đã đăng ký) | `409 PHONE_ALREADY_EXISTS` | [ ] | |
+| 5f.4 | Xin mã với `phone` sai (`12345`) | `400 VALIDATION_ERROR` | [ ] | |
+| 5f.5 | `POST /api/auth/register` với SĐT + `otpCode` của 5f.1, không gửi `email` | `201`, response `phone: "84901234567"` (chuẩn hóa E.164), `email: null`, có `accountNumber` | [ ] | |
+| 5f.6 | Đăng ký lại đúng SĐT vừa đăng ký ở 5f.5 (xin mã mới sẽ `409`, dùng mã cũ đã consumed) | `400 OTP_INVALID` (mã sai) hoặc `409 PHONE_ALREADY_EXISTS` | [ ] | |
+| 5f.7 | Đăng ký SĐT mới nhưng nhập sai `otpCode` 5 lần | 4 lần đầu `400 OTP_INVALID`, lần 5 `423 OTP_ATTEMPTS_EXCEEDED`, không có `details.retryAfter` | [ ] | |
+| 5f.8 | `docker compose exec db psql -U bank -d banking -c "UPDATE otp_codes SET expires_at = now() - interval '1 minute' WHERE phone = '...';"` rồi đăng ký với đúng mã | `400 OTP_INVALID` (mã hết hạn) | [ ] | |
+| 5f.9 | Auditor `GET /api/audit-logs?action=auth_otp_failed` | Có dòng kèm `metadata.reason` = `max_attempts` cho SĐT của 5f.7, không có mã OTP trong metadata | [ ] | |
+| 5f.10 | Đặt `SMS_PROVIDER=sns` (provider chưa có adapter) rồi khởi động backend | Backend không khởi động, log lỗi rõ ràng (fail-fast, không tưởng rằng đã gửi SMS) | [ ] | Làm xong nhớ trả `SMS_PROVIDER=console` |
+
+## 5g. Đăng nhập bằng email hoặc số điện thoại (F12, làm bằng Swagger)
+
+| # | Thao tác | Kết quả mong đợi | Đạt | Ghi chú |
+|---|---|---|---|---|
+| 5g.1 | Đăng nhập staff `operator@bank.local` + `Staff@123` (field `identifier`) | `200` có `accessToken`, `/auth/me` trả `phone: null` | [ ] | |
+| 5g.2 | Đăng nhập khách seed `0901234567` + `Password@123` | `200`, `/auth/me` trả `phone: "84901234567"` (đã chuẩn hóa) | [ ] | |
+| 5g.3 | Đăng nhập `+84901234567` và `84 901 234 567` | Cùng `200` — mọi định dạng là một tài khoản | [ ] | |
+| 5g.4 | Sai mật khẩu | `401 INVALID_CREDENTIALS` message "Email, số điện thoại hoặc mật khẩu không đúng" | [ ] | |
+| 5g.5 | Sai mật khẩu 5 lần bằng SĐT (trộn định dạng `090...` và `+84...`) | Lần 6 (đúng mật khẩu) vẫn `423 LOGIN_TEMPORARILY_LOCKED` — đổi định dạng không né khóa | [ ] | |
+| 5g.6 | Auditor `GET /api/audit-logs?action=auth_login_locked` | `metadata.identifier` là SĐT đã chuẩn hóa (không còn khóa `metadata.email`) | [ ] | |
+| 5g.7 | Đăng nhập identifier `ab` (2 ký tự) | `400 VALIDATION_ERROR` (identifier tối thiểu 3 ký tự) | [ ] | |
+
+## 5h. Operator nạp tiền mô phỏng (làm bằng Swagger)
+
+Lấy `id` tài khoản khách từ API tra cứu (`GET /api/operator/accounts?accountNumber=`), đăng nhập bằng `operator@bank.local`.
+
+| # | Thao tác | Kết quả mong đợi | Đạt | Ghi chú |
+|---|---|---|---|---|
+| 5h.1 | `POST /api/operator/accounts/:id/deposit` với `{"amount":"500000.00","content":"Nạp demo"}`, header `Idempotency-Key` | `201` có `transactionId`, `accountNumber`, `balance` tăng đúng 500.000 | [ ] | |
+| 5h.2 | Gửi lại đúng key, đúng body | Trả đúng response cũ, số dư không đổi, chỉ 1 giao dịch | [ ] | |
+| 5h.3 | Gửi lại đúng key, đổi `content` | `409 IDEMPOTENCY_CONFLICT` | [ ] | |
+| 5h.4 | Bỏ header `Idempotency-Key` | `400 IDEMPOTENCY_KEY_REQUIRED` | [ ] | |
+| 5h.5 | `amount` `"-1.00"`, `"abc"`, `"0.00"` | `400 VALIDATION_ERROR` | [ ] | |
+| 5h.6 | Nạp vào tài khoản quỹ (id của `000000000000`) | `422 CANNOT_MODIFY_SYSTEM_ACCOUNT` | [ ] | |
+| 5h.7 | Khóa tài khoản của An rồi nạp | `422 TARGET_ACCOUNT_NOT_ACTIVE`; mở lại thì nạp được | [ ] | |
+| 5h.8 | Customer gọi API này | `403 FORBIDDEN` | [ ] | |
+| 5h.9 | Auditor gọi API này | `403 FORBIDDEN` | [ ] | |
+| 5h.10 | `SELECT sum(balance) FROM accounts;` sau vài lần nạp | Vẫn `0.00` (quỹ trừ đúng bằng khách cộng) | [ ] | |
+| 5h.11 | Auditor `GET /api/audit-logs?action=deposit_completed` | Có dòng kèm `metadata.amount`, `metadata.accountNumber` | [ ] | |
+
 ## 6. Toàn vẹn dữ liệu và kỹ thuật
 
 Chạy bằng `docker compose exec db psql -U bank -d banking -c "<câu SQL>"`.

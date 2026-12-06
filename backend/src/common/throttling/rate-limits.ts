@@ -8,7 +8,7 @@ export interface ThrottlerTrack {
 }
 
 /**
- * Mọi ngưỡng rate limit của hệ thống khai báo ở đây (F9; F11 thêm otpIp, otpPhone).
+ * Mọi ngưỡng rate limit của hệ thống khai báo ở đây (F9; F11 thêm otpIp).
  * limit là hàm để đọc env lúc request, không lúc import — e2e đặt env trong beforeAll.
  */
 export const RATE_LIMIT_TRACKS = {
@@ -21,5 +21,12 @@ export const RATE_LIMIT_TRACKS = {
     name: 'transfer-user',
     ttl: 60_000,
     limit: () => parsePositiveInt(process.env.RATE_LIMIT_TRANSFER_PER_MIN, 30),
+  },
+  // F11: xin mã OTP và đăng ký theo IP — cooldown theo SĐT kiểm tra trong
+  // DB (OtpService), không dùng track throttler
+  otpIp: {
+    name: 'otp-ip',
+    ttl: 60_000,
+    limit: () => parsePositiveInt(process.env.RATE_LIMIT_OTP_PER_MIN, 5),
   },
 } satisfies Record<string, ThrottlerTrack>;

@@ -1,0 +1,59 @@
+# Ma trận phân quyền: endpoint × vai trò
+
+Rà soát toàn bộ endpoint của hệ thống theo ma trận phân quyền, đối chiếu [threat-model.md](threat-model.md) (rủi ro 3 — vượt quyền) và bộ e2e. Mỗi ô ghi hành vi **thật** của code kèm bằng chứng test. Đơn vị vai trò: `Khách` = chưa đăng nhập, `Cus` = customer, `Op` = operator, `Aud` = auditor, `Adm` = admin.
+
+Cách đọc: `✓ 200/201` = được gọi thành công; `403` = guard chặn; `401` = chưa đăng nhập; `—` = endpoint công khai không cần token. ⚠️ đánh dấu chỗ hành vi code **lệch tài liệu** — xem mục "Lệch đã phát hiện" cuối trang.
+
+## Xác thực (công khai)
+
+| Endpoint | Khách | Cus | Op | Aud | Adm | Bằng chứng |
+|---|---|---|---|---|---|---|
+| `POST /auth/register` | ✓ 201 | ✓ 201 | ✓ 201 | ✓ 201 | ✓ 201 | `register-phone.e2e` (mọi vai trò đều đăng ký được customer) |
+| `POST /auth/otp/request` | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | `otp-request.e2e` (throttle + cooldown áp cho mọi vai trò) |
+| `POST /auth/login` | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | `login-identifier.e2e`, `login-lockout.e2e` (khóa/throttle áp mọi vai trò) |
+| `GET /health` | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | `app.e2e` |
+
+## Đã đăng nhập (JwtAuthGuard, không @Roles)
+
+| Endpoint | Khách | Cus | Op | Aud | Adm | Bằng chứng |
+|---|---|---|---|---|---|---|
+| `GET /auth/me` | 401 | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | `roles.e2e` (me trả role), `login-identifier.e2e` (staff `phone: null`) |
+| `GET /accounts/me` | 401 | ✓ 200 (tài khoản mình) | ⚠️ `200 []` | ⚠️ `200 []` | ⚠️ `200 []` | staff không có tài khoản ngân hàng — `role-matrix.e2e` |
+| `GET /accounts/lookup/:accountNumber` | 401 | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | `operator-account-lookup.e2e` (mọi vai trò đăng nhập đều nhận 3 trường: số TK, tên, trạng thái — không số dư;endpoint cho màn hình chuyển khoản). Số dư theo vai trò xem hàng `/operator/accounts` bên dưới |
+| `POST /transactions/transfer` | 401 | ✓ 201 | `404 SENDER_ACCOUNT_NOT_FOUND` (staff không có tài khoản nguồn) | như Op | như Op | `transfer.e2e` (customer), ma trận e2e (staff) |
+| `GET /transactions` | 401 | ✓ 200 (của mình) | ⚠️ `404 ACCOUNT_NOT_FOUND` | ⚠️ `404` | ⚠️ `404` | `transfer.e2e` (customer); **lệch api.md** — xem cuối trang |
+| `GET /transactions/:id` | 401 | ✓ 200 (bên gửi/nhận) | ⚠️ `404 TRANSACTION_NOT_FOUND` | ⚠️ `404` | ⚠️ `404` | `transfer.e2e` (4.3 customer); **lệch api.md** |
+
+## Admin
+
+| Endpoint | Khách | Cus | Op | Aud | Adm | Bằng chứng |
+|---|---|---|---|---|---|---|
+| `GET /admin/users` | 401 | 403 | 403 | 403 | ✓ 200 | `roles.e2e` (5b.2, 5d.4), `app.e2e` |
+| `PATCH /admin/users/:id/status` | 401 | 403 | 403 | 403 | ✓ 200 | `app.e2e` (khóa rồi mở), `audit.e2e` |
+
+## Operator
+
+| Endpoint | Khách | Cus | Op | Aud | Adm | Bằng chứng |
+|---|---|---|---|---|---|---|
+| `GET /operator/accounts?accountNumber=` | 401 | 403 | ✓ 200 | ✓ 200 (không số dư) | ✓ 200 | `operator-account-lookup.e2e` (5d.1–5d.4) |
+| `PATCH /operator/accounts/:id/status` | 401 | 403 | ✓ 200 | 403 | ✓ 200 | `operator-accounts.e2e` (5c.7) |
+| `POST /operator/accounts/:id/deposit` | 401 | 403 | ✓ 201 | 403 | ✓ 201 | `operator-deposit.e2e` |
+| `GET /operator/fraud-flags` | 401 | 403 | ✓ 200 | ✓ 200 | ✓ 200 | `fraud-flags-api.e2e` test 1 |
+| `PATCH /operator/fraud-flags/:id` | 401 | 403 | ✓ 200 | 403 | ✓ 200 | `fraud-flags-api.e2e` test 7 |
+
+## Auditor, Admin
+
+| Endpoint | Khách | Cus | Op | Aud | Adm | Bằng chứng |
+|---|---|---|---|---|---|---|
+| `GET /audit-logs` | 401 | 403 | 403 | ✓ 200 | ✓ 200 | `audit.e2e` (5b.6 customer 403) |
+| `GET /reconciliation/reports` | 401 | 403 | 403 | ✓ 200 | ✓ 200 | `reconciliation.e2e` (customer + operator 403) |
+| `GET /reconciliation/reports/:id` | 401 | 403 | 403 | ✓ 200 | ✓ 200 | `reconciliation.e2e` |
+| `POST /reconciliation/run` | 401 | 403 | 403 | 403 | ✓ 201 | `reconciliation.e2e` (auditor 403), `role-matrix.e2e` (customer + operator 403) |
+
+## Lệch đã phát hiện khi rà ma trận
+
+1. **⚠️ api.md ghi "Operator, Auditor xem được giao dịch của mọi tài khoản" — code KHÔNG làm điều này.** `TransactionsService.getTransactionHistory/getTransactionById` tra cứu account theo `userId` chặt: staff không sở hữu tài khoản nào nên nhận `404 ACCOUNT_NOT_FOUND` / `404 TRANSACTION_NOT_FOUND`. Đây là hành vi từ Phase 1 (trước khi có vai trò), api.md viết như tính năng đã có. **Cần nhóm quyết:** hoặc implement staff view (staff truyền `accountId` bất kỳ được chấp nhận), hoặc sửa api.md khớp code. Ghi ở `role-matrix.e2e-spec.ts` theo hành vi code thật để e2e luôn xanh; đổi quyết định thì đổi test theo.
+
+## Cách duy trì
+
+Thêm endpoint mới → thêm hàng vào đúng nhóm phân quyền, chạy `npm run test:e2e` rồi điền bằng chứng; pair mới chưa có test thì thêm assert vào `role-matrix.e2e-spec.ts` hoặc spec nghiệp vụ của endpoint đó trước khi merge.

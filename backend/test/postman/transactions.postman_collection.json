@@ -31,7 +31,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"an@example.com\",\n  \"password\": \"Password@123\"\n}",
+              "raw": "{\n  \"identifier\": \"an@example.com\",\n  \"password\": \"Password@123\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -76,7 +76,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"binh@example.com\",\n  \"password\": \"Password@123\"\n}",
+              "raw": "{\n  \"identifier\": \"binh@example.com\",\n  \"password\": \"Password@123\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

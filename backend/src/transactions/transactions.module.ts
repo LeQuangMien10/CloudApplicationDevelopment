@@ -15,6 +15,8 @@ import { Transaction } from './entities/transaction.entity.js';
 import { TransactionsController } from './transactions.controller.js';
 import { TransactionsService } from './transactions.service.js';
 import { LedgerPostingService } from './services/ledger-posting.service.js';
+import { OperatorDepositController } from './operator-deposit.controller.js';
+import { DepositService } from './deposit.service.js';
 
 
 @Module({
@@ -26,7 +28,7 @@ import { LedgerPostingService } from './services/ledger-posting.service.js';
     // F9: rate limit chuyển khoản theo user, ngưỡng chỉnh qua env
     ThrottlerModule.forRoot([RATE_LIMIT_TRACKS.transferUser]),
   ],
-  controllers: [TransactionsController],
-  providers: [TransactionsService, LedgerPostingService],
+  controllers: [TransactionsController, OperatorDepositController],
+  providers: [TransactionsService, LedgerPostingService, DepositService],
 })
 export class TransactionsModule {}
