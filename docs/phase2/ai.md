@@ -173,7 +173,7 @@ Tính tại thời điểm giao dịch, **chỉ dùng dữ liệu trước giao 
   "trainedAt": "...", "trainRows": 37500, "dataSeed": 42 }
 ```
 
-- **Điểm rủi ro:** `score = -score_samples(x)`, chuẩn hóa về khoảng 0 đến 1 theo phân bố trên tập huấn luyện. Điểm càng cao càng bất thường.
+- **Điểm rủi ro:** `score = -score_samples(x)`, chuẩn hóa min-max theo giá trị nhỏ nhất và lớn nhất trên tập huấn luyện, rồi kẹp vào khoảng 0 đến 1. Điểm càng cao càng bất thường. Hai giá trị dùng để chuẩn hóa lưu trong metadata (`scoreNormalization`).
 - **Ngưỡng:** chọn để tỷ lệ cảnh báo sai không quá 5 trên 1.000 giao dịch bình thường, trên phần dữ liệu dành để chọn ngưỡng (mục 3.4). Lý do: mỗi cảnh báo tốn thời gian của Operator, nên số cảnh báo sai là ràng buộc chính. Với tải khoảng 10.000 giao dịch mỗi ngày, mức này là **khoảng 50 cảnh báo sai mỗi ngày chỉ riêng từ model** (cần chốt, mục 13).
 - File model không commit vào repo. Image của dịch vụ huấn luyện lại lúc build từ dữ liệu sinh với seed cố định, nên build lại vẫn ra đúng model đó.
 
@@ -264,6 +264,8 @@ Dàn ý, viết sau khi có kết quả đánh giá:
 ai/
   data/generate.py      sinh dữ liệu giả lập (mục 3)
   features.py           tính đặc trưng offline (mục 4)
+  rules.py              4 luật F6 bản Python, cho cấu hình A (mục 5, 8)
+  model.py              Isolation Forest, chuẩn hóa điểm, lưu và đọc model (mục 6)
   train.py              huấn luyện, chọn ngưỡng, lưu model và metadata (mục 6)
   evaluate.py           đánh giá 3 cấu hình (mục 8)
   service/app.py        dịch vụ chấm điểm (mục 7)
@@ -272,6 +274,8 @@ ai/
   tests/                test sinh dữ liệu, đặc trưng, API của dịch vụ
   tests/fixtures/       bộ dữ liệu nhỏ cố định cho kiểm tra khớp Python và SQL (mục 4), có commit
 ```
+
+Cách chạy và tình trạng từng phần ở [ai/README.md](../../ai/README.md).
 
 CI thêm job `ai`: cài thư viện, chạy test, build image.
 
