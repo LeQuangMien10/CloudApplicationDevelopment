@@ -38,8 +38,8 @@ describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
     return `f9-lock-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
   }
 
-  async function register(email: string) {
-    await registerCustomer(app, { fullName: 'Khách F9', email });
+  function register(email: string) {
+    return registerCustomer(app, { fullName: 'Khách F9', email });
   }
 
   function login(email: string, password: string) {
@@ -73,12 +73,13 @@ describe('Khóa đăng nhập sai mật khẩu nhiều lần (F9, e2e)', () => {
 
   it('dòng fail cũ ngoài cửa sổ 15 phút không bị đếm — đăng nhập đúng vẫn vào được', async () => {
     const email = newEmail();
-    await register(email);
+    const { phone } = await register(email);
+    // Bộ đếm theo tài khoản: khách có SĐT thì bucket là SĐT (F12), nên dòng cũ ghi theo SĐT
     for (let i = 0; i < 5; i++) {
       await owner.query(
         `INSERT INTO login_attempts (email_norm, ip, success, created_at)
          VALUES ($1, '127.0.0.1', false, now() - interval '16 minutes')`,
-        [email],
+        [phone],
       );
     }
 

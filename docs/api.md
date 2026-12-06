@@ -119,7 +119,7 @@ SĐT chấp nhận dạng `0901...`, `+84901...` hoặc `84901...`, hệ thống
 { "accessToken": "<jwt>", "expiresIn": 900 }
 ```
 
-Chứa `@` → tra cứu theo email (chữ thường); không → chuẩn hóa SĐT về E.164 rồi tra cứu theo `phone`. Không dùng OTP lúc đăng nhập. Khóa đăng nhập sai của F9 đếm theo **identifier đã chuẩn hóa** — `0901234567` và `+84901234567` là một bucket, đổi định dạng không né được khóa.
+Chứa `@` → tra cứu theo email (chữ thường); không → chuẩn hóa SĐT về E.164 rồi tra cứu theo `phone`. Không dùng OTP lúc đăng nhập. Khóa đăng nhập sai của F9 đếm theo **tài khoản**: sai qua email hay qua SĐT của cùng một khách đều cộng vào một bộ đếm, và `0901234567`, `+84901234567` là cùng một SĐT, nên đổi định dạng hay đổi sang email đều không né được khóa. Identifier không khớp tài khoản nào thì đếm theo identifier đã chuẩn hóa.
 
 Rate limit và khóa đăng nhập (F9, F12):
 
@@ -129,13 +129,13 @@ Rate limit và khóa đăng nhập (F9, F12):
 | Chuyển khoản | 30 lần/phút | user | `RATE_LIMIT_TRANSFER_PER_MIN` |
 | Xin mã OTP | 5 lần/phút | IP | `RATE_LIMIT_OTP_PER_MIN` |
 | Đăng ký (F11) | 5 lần/phút | IP (bucket riêng của register, cùng env với xin mã) | `RATE_LIMIT_OTP_PER_MIN` |
-| Khóa đăng nhập | sai 5 lần trong 15 phút | identifier đã chuẩn hóa (email hoặc SĐT E.164, F12) | hằng số trong `login-attempts.service.ts` |
+| Khóa đăng nhập | sai 5 lần trong 15 phút | tài khoản: SĐT E.164 của user, không có SĐT thì email. Identifier không khớp tài khoản nào thì theo identifier đã chuẩn hóa (F12) | hằng số trong `login-attempts.service.ts` |
 
 - Vượt ngưỡng rate limit → `429 RATE_LIMITED`, kèm `details.retryAfter` (giây):
   `{"code":"RATE_LIMITED","message":"Quá nhiều yêu cầu, thử lại sau","requestId":"...","details":{"retryAfter":57}}`
 - Sai mật khẩu đủ 5 lần trong 15 phút → các lần thử sau (kể cả đúng mật khẩu) trả `423 LOGIN_TEMPORARILY_LOCKED` cho đến khi lần sai cũ nhất rời khỏi cửa sổ:
   `{"code":"LOGIN_TEMPORARILY_LOCKED","message":"Đăng nhập tạm khóa do sai mật khẩu nhiều lần, thử lại sau","requestId":"...","details":{"retryAfter":842}}`
-- Khi cả hai cùng chạm ngưỡng, **429 theo IP thắng** trong suốt thời gian IP còn bị chặn (mặc định ~60 giây kể từ request thứ 6): request không chạm đến phần kiểm tra khóa theo email. Muốn quan sát `423`, chờ hết block, đổi IP, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` (cách các test e2e của F9 dùng).
+- Khi cả hai cùng chạm ngưỡng, **429 theo IP thắng** trong suốt thời gian IP còn bị chặn (mặc định ~60 giây kể từ request thứ 6): request không chạm đến phần kiểm tra khóa đăng nhập. Muốn quan sát `423`, chờ hết block, đổi IP, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` (cách các test e2e của F9 dùng).
 - Mỗi lần thử đăng nhập được ghi vào bảng `login_attempts`; thành công giữa chừng đưa bộ đếm về 0 mà không cần xóa dòng cũ. Mọi lần bị khóa ghi audit log `auth_login_locked`. Mọi lần sai/thành công ghi `auth_login_failed`/`auth_login_success` như cũ.
 
 **`GET /api/auth/me`** → `200`

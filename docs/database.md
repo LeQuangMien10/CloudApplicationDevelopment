@@ -11,7 +11,7 @@ erDiagram
   accounts ||--o{ ledger_entries : ""
   users ||--o{ idempotency_keys : ""
   transactions |o--o| idempotency_keys : ""
-  users ||..o{ login_attempts : "theo email đã chuẩn hóa"
+  users ||..o{ login_attempts : "theo SĐT hoặc email của user"
   transactions ||--o{ fraud_flags : "cảnh báo"
   users |o--o{ fraud_flags : "xử lý"
 ```
@@ -28,7 +28,7 @@ erDiagram
 | `audit_logs` | id, actor_id, actor_role, action, target_type, target_id, request_id, ip, metadata (jsonb), created_at | Nhật ký kiểm toán (F2). **Chỉ thêm dòng**, xem chi tiết bên dưới |
 | `outbox_events` | id, event_type, payload (jsonb), status, attempts, available_at, last_error, created_at, processed_at | Hàng đợi sự kiện cho worker (F5). status: pending, done, failed. Xem chi tiết bên dưới |
 | `reconciliation_reports` | id, trigger, triggered_by, status, accounts_checked, mismatched_accounts, total_balance, transactions_checked, invalid_transactions, details (jsonb), duration_ms, run_at | Kết quả đối soát (F7). App chỉ có `SELECT`, `INSERT`, xem chi tiết bên dưới |
-| `login_attempts` | id, email_norm, ip, success, created_at | Bằng chứng các lần thử đăng nhập để khóa đăng nhập sai nhiều lần (F9). **Chỉ thêm dòng** bằng quyền: `banking_app` chỉ có `SELECT, INSERT`, không cần trigger. Index `(email_norm, created_at DESC)`. Không có FK tới users để vẫn ghi được cả identifier không tồn tại. *Từ F12: cột `email_norm` mang ý nghĩa "identifier đã chuẩn hóa" — email (chữ thường) hoặc SĐT E.164; schema không đổi* |
+| `login_attempts` | id, email_norm, ip, success, created_at | Bằng chứng các lần thử đăng nhập để khóa đăng nhập sai nhiều lần (F9). **Chỉ thêm dòng** bằng quyền: `banking_app` chỉ có `SELECT, INSERT`, không cần trigger. Index `(email_norm, created_at DESC)`. Không có FK tới users để vẫn ghi được cả identifier không tồn tại. *Từ F12: cột `email_norm` là khóa của bộ đếm theo tài khoản: SĐT E.164 của user, không có SĐT thì email (chữ thường). Identifier không khớp tài khoản nào thì ghi identifier đã chuẩn hóa. Schema không đổi* |
 | `otp_codes` | id, phone, code_hash, purpose, attempts, consumed_at, expires_at, request_ip, created_at | Mã OTP đăng ký bằng SĐT (F11). Mã lưu bcrypt hash, dùng một lần (`consumed_at`), sai 5 lần thì vô hiệu (`attempts`). `banking_app` có `SELECT, INSERT, UPDATE` (tăng attempts, đánh dấu consumed_at), không có DELETE — dòng cũ vô hại vì mọi truy vấn lọc theo `expires_at`/`consumed_at`. Index `(phone, created_at DESC)` |
 | `fraud_flags` | id, transaction_id, rule_code, score, status, reviewed_by, reviewed_at, note, created_at | Cảnh báo giao dịch bất thường (F6), mỗi luật trúng một dòng. status: open, confirmed, dismissed. Xem chi tiết bên dưới |
 
