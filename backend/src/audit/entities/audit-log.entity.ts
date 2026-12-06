@@ -28,6 +28,7 @@ export enum AuditAction {
   DEPOSIT_COMPLETED = 'deposit_completed',
   RECONCILIATION_RUN = 'reconciliation_run',
   TRANSACTION_TIMED_OUT = 'transaction_timed_out',
+  FRAUD_FLAG_REVIEWED = 'fraud_flag_reviewed',
 }
 
 export type AuditTargetType =
