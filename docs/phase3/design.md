@@ -131,7 +131,7 @@ ALTER TABLE users DROP COLUMN phone;
 - `otp_codes` **không append-only** như `audit_logs` vì cần `UPDATE` (tăng `attempts`, đánh dấu `consumed_at`) — không tạo trigger, kiểm soát bằng GRANT: `banking_app` không có `DELETE`. Không cần job dọn: mọi truy vấn lọc theo `expires_at`/`consumed_at` nên dòng cũ vô hại.
 - Entity `OtpCode` mới đăng ký vào `backend/src/database/entities.ts`; `User` thêm `phone` nullable. Bắt buộc `typeorm migration:generate --dryrun` báo 0 diff (quy ước CLAUDE.md).
 - Cột `email` vẫn giữ unique constraint — PostgreSQL cho phép nhiều dòng NULL.
-- `login_attempts` của F9 **không đổi schema** trong phase 3: cột `email_norm` giữ nguyên tên, ý nghĩa mở rộng thành "identifier đã chuẩn hóa (email hoặc SĐT)" — ghi chú ở `database.md` khi làm.
+- `login_attempts` của F9 **không đổi schema** trong phase 3: cột `email_norm` giữ nguyên tên, ý nghĩa mở rộng thành khóa bộ đếm theo tài khoản: SĐT của user, không có SĐT thì email; identifier không khớp tài khoản nào thì ghi identifier đã chuẩn hóa. Không dùng `user:<id>` vì identifier thô người gọi tự gõ có thể trùng chuỗi đó. Ghi chú ở `database.md`.
 - `email` thành nullable thì các chỗ đang khai báo `email: string` phải đổi theo `email: string | null`, liệt kê để không lọt: `User.email` (`user.entity.ts`), `RequestUser.email` (`jwt.strategy.ts`), response của `admin-users.controller.ts` (TypeScript không lỗi nhưng JSON có thể `null` — admin list hiển thị), `useAuthStore` ở frontend (TV4; F11 thuần khách không email chưa đăng nhập được nên `/me` chưa trả null email — vỡ thật khi F12 mở đăng nhập bằng SĐT).
 
 ## 5. Tham số OTP và biến môi trường
@@ -247,14 +247,14 @@ sequenceDiagram
         LG->>+AC: login(dto)
         AC->>+AS: login(dto)
         AS->>AS: identifier có @ ?<br/>đường email : normalizePhone
-        AS->>+LA: recentFailures(identifierNorm)
+        AS->>DB: SELECT user theo email hoặc phone<br/>(kèm password_hash)
+        AS->>+LA: recentFailures(bucket)<br/>bucket = SĐT của user, không có thì email,<br/>không thấy user thì identifier đã chuẩn hóa
         LA->>+DB: Đếm fail liên tiếp trong 15 phút
         alt đủ 5 lần sai
             LA-->>AS: >= 5
             AS->>DB: audit auth_login_locked (standalone)
             AS-->>C: 423 { code: "LOGIN_TEMPORARILY_LOCKED", details.retryAfter }
         else dưới ngưỡng
-            AS->>DB: SELECT user theo email hoặc phone<br/>(kèm password_hash)
             alt không thấy user hoặc bcrypt sai
                 AS->>DB: record attempt false + audit auth_login_failed
                 AS-->>C: 401 { code: "INVALID_CREDENTIALS" }
