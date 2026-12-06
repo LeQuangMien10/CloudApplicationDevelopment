@@ -6,7 +6,8 @@ Spec ở [docs/phase2/ai.md](../docs/phase2/ai.md). Thư mục này có phần c
 
 | # | Việc | Tình trạng |
 |---|---|---|
-| 1, 1b | Sinh dữ liệu giả lập, script nạp CSV vào DB | Chưa có (TV3) |
+| 1 | Sinh dữ liệu giả lập | Xong `data/generate.py`, xem bên dưới |
+| 1b | Script nạp CSV vào DB, e2e so khớp Python và SQL | Chưa có (TV3) |
 | 2 | Đặc trưng offline, kiểm tra khớp với SQL | Xong `features.py` và fixture. Đã đối chiếu tay với câu SQL của F6, xem bên dưới. Còn đưa vào test tự động sau khi có bước 1b |
 | 3 | Huấn luyện, chọn ngưỡng | Code xong (`train.py --features`). Chờ dữ liệu bước 1 để chạy |
 | 4 | Dịch vụ chấm điểm, Dockerfile, job CI | Xong, đang chạy với **model tạm** |
@@ -27,12 +28,19 @@ python -m venv .venv
 
 Trên Windows, đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt ra console. Chú thích trong `requirements*.txt` chỉ dùng ký tự ASCII, vì pip trên Windows đọc hai file này theo bảng mã của máy.
 
-Khi có dữ liệu giả lập:
+Sinh dữ liệu giả lập, tính đặc trưng rồi huấn luyện:
 
 ```bash
+python data/generate.py --seed 42 --accounts 1000 --days 60 --out data/out
 python features.py --data data/out --out data/out/features.csv
 python train.py --features data/out/features.csv --data-seed 42 --out model
 ```
+
+**Dữ liệu giả lập** (ai.md mục 3), tham số mặc định:
+- Khoảng 49.000 giao dịch, khoảng 3% `failed` do thiếu số dư, khoảng 2% bất thường có đủ 7 loại. Chạy mất vài giây.
+- Cùng seed thì ra đúng cùng file, từng byte, kể cả khi `PYTHONHASHSEED` khác.
+- Ba loại `ODD_HOUR_LARGE`, `MULE_FAN_IN`, `SUBTLE_COMBO` không trúng luật nào. `LARGE_SPIKE`, `NEW_PAYEE_LARGE`, `ACCOUNT_DRAIN` luôn trúng luật tương ứng. Giao dịch bình thường cũng có trường hợp trúng luật (chi lương hàng loạt, merchant chuyển khoản lớn), để đo được cảnh báo sai.
+- `tests/test_generate.py` kiểm tra các điều trên, định dạng mục 3.1 và số dư tính tuần tự.
 
 ## Dịch vụ chấm điểm
 
