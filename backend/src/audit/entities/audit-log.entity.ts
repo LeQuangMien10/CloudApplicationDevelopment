@@ -25,6 +25,7 @@ export enum AuditAction {
   ACCOUNT_UNFROZEN = 'account_unfrozen',
   TRANSFER_COMPLETED = 'transfer_completed',
   TRANSFER_FAILED = 'transfer_failed',
+  DEPOSIT_COMPLETED = 'deposit_completed',
   RECONCILIATION_RUN = 'reconciliation_run',
   TRANSACTION_TIMED_OUT = 'transaction_timed_out',
   FRAUD_FLAG_REVIEWED = 'fraud_flag_reviewed',

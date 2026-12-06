@@ -55,6 +55,7 @@ Tài khoản mẫu: `an@example.com`, `binh@example.com`, `chi@example.com` (m�
 | 3.6 | Số tiền 0, số âm, `1.234` | Bị chặn, không tạo giao dịch | [ ] | |
 | 3.7 | Bấm nút chuyển liên tục nhiều lần | Nút bị khóa khi đang gửi, chỉ có 1 giao dịch | [ ] | |
 | 3.8 | Gửi 2 lần cùng `Idempotency-Key` bằng Swagger hoặc curl (mục 6) | Lần 2 trả lại kết quả cũ, chỉ trừ tiền 1 lần | [ ] | |
+| 3.9 | An chuyển `1000000000.01` | Báo vượt hạn mức 1.000.000.000đ (`400 AMOUNT_LIMIT_EXCEEDED`), không tạo giao dịch | [ ] | |
 
 ## 4. Lịch sử giao dịch
 
@@ -155,6 +156,25 @@ Chạy với `OTP_SANDBOX=true` trong `.env` để Swagger đọc được mã t
 | 5g.5 | Sai mật khẩu 5 lần bằng SĐT (trộn định dạng `090...` và `+84...`) | Lần 6 (đúng mật khẩu) vẫn `423 LOGIN_TEMPORARILY_LOCKED` — đổi định dạng không né khóa | [ ] | |
 | 5g.6 | Auditor `GET /api/audit-logs?action=auth_login_locked` | `metadata.identifier` là SĐT đã chuẩn hóa (không còn khóa `metadata.email`) | [ ] | |
 | 5g.7 | Đăng nhập identifier `ab` (2 ký tự) | `400 VALIDATION_ERROR` (identifier tối thiểu 3 ký tự) | [ ] | |
+
+## 5h. Operator nạp tiền mô phỏng (làm bằng Swagger)
+
+Lấy `id` tài khoản khách từ API tra cứu (`GET /api/operator/accounts?accountNumber=`), đăng nhập bằng `operator@bank.local`.
+
+| # | Thao tác | Kết quả mong đợi | Đạt | Ghi chú |
+|---|---|---|---|---|
+| 5h.1 | `POST /api/operator/accounts/:id/deposit` với `{"amount":"500000.00","content":"Nạp demo"}`, header `Idempotency-Key` | `201` có `transactionId`, `accountNumber`, `balance` tăng đúng 500.000 | [ ] | |
+| 5h.2 | Gửi lại đúng key, đúng body | Trả đúng response cũ, số dư không đổi, chỉ 1 giao dịch | [ ] | |
+| 5h.3 | Gửi lại đúng key, đổi `content` | `409 IDEMPOTENCY_CONFLICT` | [ ] | |
+| 5h.4 | Bỏ header `Idempotency-Key` | `400 IDEMPOTENCY_KEY_REQUIRED` | [ ] | |
+| 5h.5 | `amount` `"-1.00"`, `"abc"`, `"0.00"` | `400 VALIDATION_ERROR` | [ ] | |
+| 5h.6 | Nạp vào tài khoản quỹ (id của `000000000000`) | `422 CANNOT_MODIFY_SYSTEM_ACCOUNT` | [ ] | |
+| 5h.7 | Khóa tài khoản của An rồi nạp | `422 TARGET_ACCOUNT_NOT_ACTIVE`; mở lại thì nạp được | [ ] | |
+| 5h.8 | Customer gọi API này | `403 FORBIDDEN` | [ ] | |
+| 5h.9 | Auditor gọi API này | `403 FORBIDDEN` | [ ] | |
+| 5h.10 | `SELECT sum(balance) FROM accounts;` sau vài lần nạp | Vẫn `0.00` (quỹ trừ đúng bằng khách cộng) | [ ] | |
+| 5h.11 | Auditor `GET /api/audit-logs?action=deposit_completed` | Có dòng kèm `metadata.amount`, `metadata.accountNumber` | [ ] | |
+| 5h.12 | Nạp `1000000000.01`, rồi nạp `1000000000.00` | Lần đầu `400 AMOUNT_LIMIT_EXCEEDED`, số dư không đổi; lần sau `201` | [ ] | |
 
 ## 6. Toàn vẹn dữ liệu và kỹ thuật
 
