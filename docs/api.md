@@ -28,7 +28,8 @@ Thiết kế dự kiến để các thành viên làm thống nhất. Người p
 | PATCH | `/api/operator/accounts/:id/status` | Operator, Admin | Khóa, mở tài khoản ngân hàng, body `{ status: "frozen" \| "active", reason }` (F3) | TV2 | 7 | **Xong** |
 | GET | `/api/operator/accounts?accountNumber=` | Operator, Auditor, Admin | Tra cứu tài khoản theo số tài khoản, trả `id` để gọi API khóa/mở (Issue #11) | TV2 | 8 | **Xong** |
 | POST | `/api/operator/accounts/:id/deposit` | Operator, Admin | Nạp tiền mô phỏng từ tài khoản quỹ vào tài khoản khách, bắt buộc header `Idempotency-Key` (UC1) | TV2 | 13 | **Xong** |
-| GET | `/api/operator/fraud-flags?status=&page=&limit=` | Operator, Auditor, Admin | Danh sách cảnh báo bất thường (F6) | TV3 | 8 | **Xong** |
+| GET | `/api/operator/fraud-flags?status=&sort=&page=&limit=` | Operator, Auditor, Admin | Danh sách cảnh báo bất thường (F6), `sort=score` xếp điểm cao trước | TV3 | 8 | **Xong** |
+| GET | `/api/operator/fraud-flags/stats?days=` | Operator, Auditor, Admin | Số cảnh báo và precision thực tế theo từng luật (ai.md mục 10) | TV1 | 11 | **Xong** |
 | PATCH | `/api/operator/fraud-flags/:id` | Operator, Admin | Xử lý cảnh báo, body `{ status: "confirmed" \| "dismissed", note }`, `note` bắt buộc khi dismissed (F6) | TV3 | 8 | **Xong** |
 | GET | `/api/reconciliation/reports?status=&page=&limit=` | Auditor, Admin | Danh sách báo cáo đối soát (F7) | TV1 | 8 | **Xong** |
 | GET | `/api/reconciliation/reports/:id` | Auditor, Admin | Chi tiết một báo cáo đối soát (F7) | TV1 | 8 | **Xong** |
@@ -249,7 +250,7 @@ Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000
 { "id": "<uuid>", "accountNumber": "100000000001", "status": "frozen", "updatedAt": "..." }
 ```
 
-**`GET /api/operator/fraud-flags?status=&page=&limit=`** → `200` (F6). Operator, auditor, admin; customer nhận `403`. Cảnh báo do worker gắn cờ, mỗi luật trúng một mục. `status` là `open`, `confirmed` hoặc `dismissed`, bỏ trống thì lấy mọi trạng thái. `limit` mặc định 20, tối đa 100, mới nhất trước. Không trả số dư, email, tên chủ tài khoản. `transaction.from.id`, `transaction.to.id` dùng để gọi API khóa tài khoản phía trên.
+**`GET /api/operator/fraud-flags?status=&sort=&page=&limit=`** → `200` (F6). Operator, auditor, admin; customer nhận `403`. Cảnh báo do worker gắn cờ, mỗi luật trúng một mục. `status` là `open`, `confirmed` hoặc `dismissed`, bỏ trống thì lấy mọi trạng thái. `limit` mặc định 20, tối đa 100. `sort` là `newest` (mặc định, mới nhất trước) hoặc `score` (điểm cao trước, cùng điểm thì mới nhất trước), dùng `?status=open&sort=score` làm hàng đợi xử lý của Operator. Giá trị khác thì `400 VALIDATION_ERROR`. Không trả số dư, email, tên chủ tài khoản. `transaction.from.id`, `transaction.to.id` dùng để gọi API khóa tài khoản phía trên.
 
 ```json
 { "items": [ {
@@ -273,6 +274,23 @@ Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000
 ```
 
 Điểm theo luật: `LARGE_AMOUNT` 60, `HIGH_VELOCITY` 50, `NEW_PAYEE_LARGE` 70, `DRAIN_ACCOUNT` 80, `ML_ANOMALY` theo dịch vụ chấm điểm (chưa bật). Điều kiện của từng luật xem [phase2/ai.md](phase2/ai.md) mục 5.
+
+**`GET /api/operator/fraud-flags/stats?days=`** → `200` (ai.md mục 10). Operator, auditor, admin; customer nhận `403`. Đếm cảnh báo tạo trong `days` ngày gần nhất (mặc định 30, từ 1 đến 365, sai thì `400 VALIDATION_ERROR`), theo từng luật và tổng. `precision = confirmed / (confirmed + dismissed)`, là precision thực tế lấy từ kết quả Operator xử lý; chưa xử lý cảnh báo nào thì `null`. `rules` luôn đủ 5 mã luật theo thứ tự cố định, luật chưa có cảnh báo thì đếm 0. Một giao dịch trúng hai luật được đếm ở cả hai.
+
+```json
+{
+  "days": 30,
+  "since": "2026-11-07T12:00:00.000Z",
+  "overall": { "total": 12, "open": 4, "confirmed": 3, "dismissed": 5, "precision": 0.375 },
+  "rules": [
+    { "ruleCode": "LARGE_AMOUNT", "total": 3, "open": 1, "confirmed": 1, "dismissed": 1, "precision": 0.5 },
+    { "ruleCode": "HIGH_VELOCITY", "total": 5, "open": 1, "confirmed": 0, "dismissed": 4, "precision": 0 },
+    { "ruleCode": "NEW_PAYEE_LARGE", "total": 0, "open": 0, "confirmed": 0, "dismissed": 0, "precision": null },
+    { "ruleCode": "DRAIN_ACCOUNT", "total": 2, "open": 1, "confirmed": 1, "dismissed": 0, "precision": 1 },
+    { "ruleCode": "ML_ANOMALY", "total": 2, "open": 1, "confirmed": 1, "dismissed": 0, "precision": 1 }
+  ]
+}
+```
 
 **`PATCH /api/operator/fraud-flags/:id`** → `200` (F6). Operator, admin; auditor nhận `403`. Chỉ chuyển cảnh báo `open` sang `confirmed` hoặc `dismissed`, một lần duy nhất. `note` **bắt buộc khi `dismissed`**, không bắt buộc khi `confirmed`, tối đa 500 ký tự tính sau khi bỏ khoảng trắng hai đầu. `note` rỗng, chỉ có khoảng trắng hoặc `null` coi như không gửi: khi `confirmed` thì lưu `null` (form để trống ô ghi chú vẫn xác nhận được), khi `dismissed` thì `400` với lỗi "note bắt buộc khi bỏ qua cảnh báo". Mỗi lỗi của `note` chỉ trả một câu trong `details`. Ghi audit log `fraud_flag_reviewed`. Trả cảnh báo sau khi xử lý, cùng dạng một mục của danh sách. Không có thì `404 FRAUD_FLAG_NOT_FOUND`; cảnh báo không còn `open` (kể cả khi operator khác vừa xử lý trước) thì `409 FRAUD_FLAG_ALREADY_REVIEWED`, `details.status` là trạng thái hiện tại. Xử lý cảnh báo không khóa tài khoản; muốn khóa thì gọi `PATCH /api/operator/accounts/:id/status`.
 
