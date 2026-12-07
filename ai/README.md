@@ -12,7 +12,7 @@ Spec ở [docs/phase2/ai.md](../docs/phase2/ai.md). Thư mục này có phần c
 | 3 | Huấn luyện, chọn ngưỡng | Xong: `train.py --features`, ngưỡng tính trên giao dịch bình thường mà luật không bắt |
 | 4 | Dịch vụ chấm điểm, Dockerfile, job CI | Xong, image huấn luyện model `if-2026.12.1` trên dữ liệu giả lập seed 42 lúc build |
 | 5 | Worker gọi dịch vụ, bộ ngắt mạch, ghi `ML_ANOMALY` | Xong: `HttpFraudScorer` trong `backend/src/fraud/fraud-scorer.ts`, e2e `backend/test/fraud-scoring.e2e-spec.ts` |
-| 6 | Service `scoring` trong docker compose | Chưa làm (TV5) |
+| 6 | Service `scoring` trong docker compose | Xong (#44): `docker compose up -d --build` chạy kèm `scoring` |
 | 7, 8 | Đánh giá, ADR 008 | Xong: `evaluate.py`, [ai-danh-gia.md](../docs/phase2/ai-danh-gia.md), [ADR 008](../docs/adr/008-luat-ket-hop-isolation-forest.md) |
 
 **Model trong image** (`if-2026.12.1`): Dockerfile sinh dữ liệu giả lập seed 42, tính đặc trưng rồi huấn luyện, khoảng 9 giây. Cùng seed và cùng phiên bản thư viện thì ra đúng model đó, ngưỡng 0,5614.
@@ -95,7 +95,7 @@ e2e còn nạp thêm hai giao dịch `deposit` vào và ra khỏi tài khoản g
 ## Cho bước 5 và 6
 
 **Worker (TV3):**
-- Trong docker compose đặt `SCORING_URL=http://scoring:8000`. Trước khi có compose, chạy container như trên rồi đặt `SCORING_URL=http://localhost:8000`.
+- Trong docker compose, `SCORING_URL` để trống thì worker mặc định gọi `http://scoring:8000`. Chạy worker trên máy bằng npm thì chạy container như trên rồi đặt `SCORING_URL=http://localhost:8000`.
 - Body của `POST /score` có **đúng 12 trường**, tên theo `FRAUD_FEATURE_NAMES`, giá trị là số trong JSON. Ví dụ request, response ở [ai.md mục 7](../docs/phase2/ai.md).
   - Gửi thêm trường khác, ví dụ `transactionId` hay `completedCount30d`, thì nhận `422`.
   - Số gửi dạng chuỗi cũng bị `422`. Driver `pg` của Node trả `bigint` và `numeric` dạng chuỗi, mà `count(*)` là `bigint`. Câu SQL của `FraudFeaturesService` đúng nhờ các phép ép `::int`, bỏ một phép ép là mọi sự kiện đều `422`.

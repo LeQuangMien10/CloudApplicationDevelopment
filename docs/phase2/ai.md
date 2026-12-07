@@ -259,7 +259,8 @@ Dàn ý, viết sau khi có kết quả đánh giá:
 
 - Log mỗi lần chấm: `transactionId`, `modelVersion`, `score`, latency. Không log thông tin định danh.
 - Đếm theo thời gian: số cảnh báo theo từng `rule_code`; số lần dịch vụ chấm điểm lỗi, tức số lần chỉ dùng luật; số lần bộ ngắt mạch mở; latency p95 của `/score`. Đưa vào dashboard tuần 10.
-- Tỷ lệ `confirmed` trên tổng cảnh báo đã xử lý là thước đo precision thực tế, lấy từ kết quả Operator xử lý.
+- Tỷ lệ `confirmed` trên tổng cảnh báo đã xử lý là thước đo precision thực tế, lấy từ kết quả Operator xử lý. Xem qua `GET /api/operator/fraud-flags/stats`, theo từng luật. Precision của `ML_ANOMALY` thấp hẳn so với luật thì cần chọn lại ngưỡng.
+- Hàng đợi của Operator: `GET /api/operator/fraud-flags?status=open&sort=score`, cảnh báo điểm cao xử lý trước.
 
 ## 11. Cấu trúc thư mục
 
