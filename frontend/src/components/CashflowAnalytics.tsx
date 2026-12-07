@@ -16,6 +16,8 @@ interface CashflowPoint {
 
 interface CashflowAnalyticsProps {
   transactions: readonly CashflowTransaction[];
+  transactionLimit: number;
+  totalTransactions?: number;
   loading: boolean;
   error?: string;
 }
@@ -231,7 +233,9 @@ function BreakdownRow({ label, amount, count, percent, barColor }: {
   );
 }
 
-export function CashflowAnalytics({ transactions, loading, error }: CashflowAnalyticsProps) {
+export function CashflowAnalytics({
+  transactions, transactionLimit, totalTransactions, loading, error,
+}: CashflowAnalyticsProps) {
   const { points, net, inflow, outflow, inflowCount, outflowCount, inflowPercent, outflowPercent } =
     summarizeCashflow(transactions);
   const hasData = points.length > 0;
@@ -242,12 +246,15 @@ export function CashflowAnalytics({ transactions, loading, error }: CashflowAnal
       <section aria-busy={loading} className="min-w-0 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-6 text-white shadow-lg lg:col-span-7">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Biến động dòng tiền</h2>
-          {transactions.length > 0 && (
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-slate-200">
-              {numberFormat.format(transactions.length)} giao dịch gần nhất
-            </span>
-          )}
+          <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-slate-200">
+            Tối đa {numberFormat.format(transactionLimit)} giao dịch gần nhất
+          </span>
         </div>
+        {totalTransactions !== undefined && totalTransactions > transactions.length && (
+          <p className="mt-2 text-xs text-slate-300">
+            Đang phân tích {numberFormat.format(transactions.length)} / {numberFormat.format(totalTransactions)} giao dịch gần nhất
+          </p>
+        )}
 
         {loading ? (
           <div role="status" className="mt-5 space-y-3 motion-safe:animate-pulse">

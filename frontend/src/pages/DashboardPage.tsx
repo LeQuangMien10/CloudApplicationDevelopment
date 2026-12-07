@@ -278,6 +278,7 @@ export function DashboardPage() {
   const historyError = accountState.status === "error"
     ? "Không thể tải giao dịch khi chưa xác định được tài khoản."
     : historyState.status === "error" ? historyState.message : undefined;
+  const totalTransactions = historyState.status === "ready" ? historyState.data.total : undefined;
   const displayName = user?.fullName || user?.phone || user?.email;
 
   return (
@@ -333,14 +334,20 @@ export function DashboardPage() {
             <div className="flex items-center justify-between gap-3 py-3">
               <dt className="text-slate-600">Tổng số giao dịch</dt>
               <dd className="font-semibold tabular-nums text-slate-900">
-                {historyState.status === "ready" ? formatNumber.format(historyState.data.total) : "—"}
+                {totalTransactions === undefined ? "—" : formatNumber.format(totalTransactions)}
               </dd>
             </div>
           </dl>
         </section>
       </div>
 
-      <CashflowAnalytics transactions={transactions} loading={historyLoading} error={historyError} />
+      <CashflowAnalytics
+        transactions={transactions}
+        transactionLimit={transactionLimit}
+        totalTransactions={totalTransactions}
+        loading={historyLoading}
+        error={historyError}
+      />
 
       <section className="rounded-2xl border border-slate-200 bg-white px-4 py-5 shadow-sm sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
