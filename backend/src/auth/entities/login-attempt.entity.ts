@@ -13,7 +13,7 @@ export class LoginAttempt {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  /** Identifier đã chuẩn hóa (F12): email chữ thường hoặc SĐT E.164 — khớp cách UsersService tra cứu. */
+  /** Khóa bộ đếm theo tài khoản (F12): SĐT E.164 của user, không có SĐT thì email. Không khớp user nào thì là identifier đã chuẩn hóa. */
   @Column({ name: 'email_norm', type: 'varchar', length: 255 })
   emailNorm: string;
 

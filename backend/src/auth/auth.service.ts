@@ -165,14 +165,30 @@ export class AuthService {
    * F12: đăng nhập bằng identifier — chứa '@' là đường email (đã lowercase bởi
    * Transform), còn lại là SĐT đi qua normalizePhone. SĐT sai format thì không
    * tra cứu được user nhưng vẫn so khớp DUMMY_HASH để thời gian phản hồi không
-   * tiết lộ; bộ đếm khóa của F9 đếm theo identifier đã chuẩn hóa — chuẩn hóa
-   * không được thì dùng identifier thô làm bucket, tránh ghi NULL vào DB.
+   * tiết lộ. Audit ghi identifier đã chuẩn hóa (chuẩn hóa không được thì ghi
+   * identifier thô, tránh ghi NULL vào DB).
+   *
+   * Bộ đếm khóa của F9 đếm theo TÀI KHOẢN: tìm thấy user thì bucket là SĐT của
+   * user (không có SĐT thì email), nên sai qua email hay qua SĐT đều cộng vào
+   * cùng một bộ đếm. Không tìm thấy thì bucket là identifier như trên. Không
+   * dùng `user:<id>` vì identifier thô do người gọi tự gõ có thể trùng chuỗi đó
+   * và khóa được tài khoản khác; còn SĐT hay email thì không trùng được: chuỗi
+   * có '@' luôn đi đường email, chuỗi chuẩn hóa được thành SĐT thì chính là SĐT đó.
    */
   async login(dto: LoginDto): Promise<LoginResponseDto> {
     const isEmail = dto.identifier.includes('@');
-    const identifierNorm = isEmail ? dto.identifier : normalizePhone(dto.identifier);
-    const bucket = identifierNorm ?? dto.identifier;
+    const identifierNorm = isEmail
+      ? dto.identifier
+      : normalizePhone(dto.identifier);
+    const identifier = identifierNorm ?? dto.identifier;
     const ip = getRequestContext()?.ip ?? null;
+
+    // Tra user trước khi kiểm tra khóa để email và SĐT của cùng một người chung
+    // bộ đếm. Chỉ là một SELECT theo cột có index, vẫn chạy trước bcrypt
+    const user = identifierNorm
+      ? await this.usersService.findByIdentifierWithPassword(identifierNorm)
+      : null;
+    const bucket = (user && (user.phone ?? user.email)) ?? identifier;
 
     // Khóa đăng nhập (F9) kiểm tra TRƯỚC bcrypt: người đoán mật khẩu không được
     // tiêu tốn thêm bcrypt CPU của hệ thống khi đã vượt ngưỡng
@@ -194,7 +210,7 @@ export class AuthService {
         action: AuditAction.AUTH_LOGIN_LOCKED,
         targetType: 'user',
         targetId: null,
-        metadata: { identifier: bucket, retryAfter },
+        metadata: { identifier, retryAfter },
       });
       throw new AppException(
         'LOGIN_TEMPORARILY_LOCKED',
@@ -203,10 +219,6 @@ export class AuthService {
         { retryAfter },
       );
     }
-
-    const user = identifierNorm
-      ? await this.usersService.findByIdentifierWithPassword(identifierNorm)
-      : null;
 
     // Luôn chạy bcrypt.compare (kể cả khi identifier không tồn tại) để thời gian
     // phản hồi đồng nhất; sai identifier hoặc sai mật khẩu -> cùng một thông báo
@@ -223,7 +235,7 @@ export class AuthService {
         action: AuditAction.AUTH_LOGIN_FAILED,
         targetType: 'user',
         targetId: user?.id ?? null,
-        metadata: { identifier: bucket, reason: 'invalid_credentials' },
+        metadata: { identifier, reason: 'invalid_credentials' },
       });
       throw new AppException(
         'INVALID_CREDENTIALS',
@@ -241,7 +253,7 @@ export class AuthService {
         action: AuditAction.AUTH_LOGIN_FAILED,
         targetType: 'user',
         targetId: user.id,
-        metadata: { identifier: bucket, reason: 'user_locked' },
+        metadata: { identifier, reason: 'user_locked' },
       });
       throw new AppException(
         'USER_LOCKED',

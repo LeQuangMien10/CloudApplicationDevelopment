@@ -2,6 +2,10 @@ import { createHash } from 'crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { SYSTEM_ACCOUNT_NUMBER } from '../accounts/account-number.util.js';
+import {
+  exceedsTransactionLimit,
+  MAX_TRANSACTION_AMOUNT,
+} from '../common/money.js';
 import { Account, AccountStatus } from '../accounts/entities/account.entity.js';
 import { AuditAction } from '../audit/entities/audit-log.entity.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -9,7 +13,11 @@ import { AppException } from '../common/exceptions/app.exception.js';
 import type { RequestUser } from '../auth/jwt.strategy.js';
 import { OperatorDepositDto } from './dto/operator-deposit.dto.js';
 import { IdempotencyKey } from './entities/idempotency-key.entity.js';
-import { Transaction, TransactionStatus, TransactionType } from './entities/transaction.entity.js';
+import {
+  Transaction,
+  TransactionStatus,
+  TransactionType,
+} from './entities/transaction.entity.js';
 import { LedgerPostingService } from './services/ledger-posting.service.js';
 
 export interface DepositResult {
@@ -55,12 +63,27 @@ export class DepositService {
         ['Idempotency-Key không được vượt quá 64 ký tự'],
       );
     }
+    // Hạn mức mỗi giao dịch, chung với chuyển khoản (common/money.ts)
+    if (exceedsTransactionLimit(dto.amount)) {
+      throw new AppException(
+        'AMOUNT_LIMIT_EXCEEDED',
+        'Số tiền mỗi giao dịch không được vượt quá 1.000.000.000đ',
+        HttpStatus.BAD_REQUEST,
+        { maxAmount: MAX_TRANSACTION_AMOUNT },
+      );
+    }
 
     // Hash PHẢI gồm accountId (nằm ở URL param, ngoài body) — nếu chỉ hash
     // body thì replay cùng key/cùng amount cho tài khoản khác sẽ trả response
     // cũ của tài khoản cũ mà không nạp tiền
     const requestHash = createHash('sha256')
-      .update(JSON.stringify({ accountId, ...dto }))
+      .update(
+        JSON.stringify({
+          accountId,
+          amount: dto.amount,
+          content: dto.content ?? null,
+        }),
+      )
       .digest('hex');
 
     return this.dataSource.transaction(async (manager: EntityManager) => {

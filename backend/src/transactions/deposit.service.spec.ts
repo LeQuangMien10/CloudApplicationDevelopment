@@ -20,7 +20,7 @@ vi.mock('crypto', () => ({
 
 /** Hash mà service tính cho một cặp (accountId, dto) — khớp mock crypto ở trên. */
 function hashOf(accountId: string, dto: { amount: string; content?: string }) {
-  return `hash:${JSON.stringify({ accountId, ...dto })}`;
+  return `hash:${JSON.stringify({ accountId, amount: dto.amount, content: dto.content ?? null })}`;
 }
 
 describe('DepositService — nạp tiền mô phỏng từ tài khoản quỹ (Operator)', () => {
@@ -315,6 +315,23 @@ describe('DepositService — nạp tiền mô phỏng từ tài khoản quỹ (O
     expect(err).toBeInstanceOf(AppException);
     expect(err.code).toBe('TARGET_ACCOUNT_NOT_ACTIVE');
     expect(txRepo.create).not.toHaveBeenCalled();
+  });
+
+  it('vượt hạn mức 1 tỷ -> 400 AMOUNT_LIMIT_EXCEEDED, không mở DB transaction', async () => {
+    const err = await service
+      .deposit(operator as never, targetId, 'key-1', {
+        amount: '1000000000.01',
+      })
+      .then(
+        () => null,
+        (e) => e,
+      );
+
+    expect(err).toBeInstanceOf(AppException);
+    expect(err.code).toBe('AMOUNT_LIMIT_EXCEEDED');
+    expect(err.getStatus()).toBe(400);
+    expect(err.details).toEqual({ maxAmount: '1000000000.00' });
+    expect(dataSource.transaction).not.toHaveBeenCalled();
   });
 
   it('thiếu Idempotency-Key -> 400 IDEMPOTENCY_KEY_REQUIRED', async () => {

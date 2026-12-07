@@ -425,6 +425,23 @@ describe('POST /api/transactions/transfer (DB thật)', () => {
     expect(response.body.code).toBe('VALIDATION_ERROR');
   });
 
+  // 8b. Hạn mức mỗi giao dịch 1 tỷ đồng (common/money.ts)
+  it('8b. từ chối khi vượt hạn mức 1 tỷ: 400 AMOUNT_LIMIT_EXCEEDED, không ghi giao dịch failed', async () => {
+    const response = await request(app.getHttpServer())
+      .post(transferPath)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('Idempotency-Key', key())
+      .send(transferBody('1000000000.01'))
+      .expect(400);
+
+    expect(response.body.code).toBe('AMOUNT_LIMIT_EXCEEDED');
+    expect(response.body.details).toEqual({ maxAmount: '1000000000.00' });
+    const rows = await ownerDataSource.query(
+      `SELECT count(*)::int AS n FROM transactions WHERE amount = '1000000000.01'`,
+    );
+    expect(rows[0].n).toBe(0);
+  });
+
   // 9. Không gửi JWT Token (Chưa đăng nhập)
   it('9. từ chối khi không cung cấp Authorization header', async () => {
     await request(app.getHttpServer())
@@ -624,7 +641,8 @@ describe('POST /api/transactions/transfer (DB thật)', () => {
       const failingBody = {
         fromAccountId: recipient.id,
         toAccountNumber: sender.accountNumber,
-        amount: '9999999999999999.99',
+        // Đúng hạn mức 1 tỷ, vẫn lớn hơn số dư của người gửi nên thất bại do thiếu tiền
+        amount: '1000000000.00',
         description: transferBody().description,
       };
 

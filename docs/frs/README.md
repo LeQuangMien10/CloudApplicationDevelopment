@@ -26,7 +26,7 @@ Giao diện frontend đang hoàn thiện.
 **Đăng nhập** (`POST /api/auth/login`, công khai) — F12: một endpoint nhận identifier
 - `identifier` là **email (staff)** hoặc **số điện thoại (khách)**, mật khẩu không đổi. SĐT nhiều định dạng (`0901...`/`+84...`/`84...`) là cùng một tài khoản. Không dùng OTP lúc đăng nhập.
 - Trả JWT sống 15 phút. Đăng xuất làm ở frontend bằng cách xóa token.
-- Sai identifier và sai mật khẩu trả cùng một lỗi để tránh dò tài khoản. Khóa đăng nhập sai (F9) đếm theo identifier đã chuẩn hóa — đổi định dạng SĐT không né được khóa.
+- Sai identifier và sai mật khẩu trả cùng một lỗi để tránh dò tài khoản. Khóa đăng nhập sai (F9) đếm theo tài khoản: sai qua email hay qua SĐT của cùng một khách đều chung một bộ đếm, đổi định dạng SĐT cũng không né được khóa.
 - Mỗi request kiểm tra trạng thái user trong DB, nên user bị khóa thì token đã cấp cũng bị từ chối.
 - Lỗi: `401 INVALID_CREDENTIALS`, `401 USER_LOCKED`.
 
@@ -42,8 +42,8 @@ Giao diện frontend đang hoàn thiện.
 **Nạp tiền mô phỏng** (`POST /api/operator/accounts/:id/deposit`, Operator và Admin) — Xong (TV2)
 - Nạp từ tài khoản quỹ `000000000000` (được phép âm) vào tài khoản khách `active`; không nạp vào chính quỹ. Bắt buộc header `Idempotency-Key`: gửi lại cùng key cùng nội dung trả đúng response cũ, khác nội dung `409 IDEMPOTENCY_CONFLICT`.
 - Ghi 1 giao dịch `deposit` + 2 bút toán cân + audit log `deposit_completed` trong cùng DB transaction. Quỹ trừ, khách cộng nên tổng số dư hệ thống luôn bằng 0.
-- `amount` chuỗi số dương tối đa 2 chữ số thập phân; `content` tùy chọn ≤140 ký tự.
-- Lỗi: `400 IDEMPOTENCY_KEY_REQUIRED`, `400 VALIDATION_ERROR`, `404 TARGET_ACCOUNT_NOT_FOUND`, `409 IDEMPOTENCY_CONFLICT`, `422 CANNOT_MODIFY_SYSTEM_ACCOUNT`, `422 TARGET_ACCOUNT_NOT_ACTIVE`, `403` với customer/auditor.
+- `amount` chuỗi số dương tối đa 2 chữ số thập phân, tối đa 1.000.000.000đ mỗi lần (hạn mức chung với chuyển khoản); `content` tùy chọn ≤140 ký tự.
+- Lỗi: `400 IDEMPOTENCY_KEY_REQUIRED`, `400 VALIDATION_ERROR`, `400 AMOUNT_LIMIT_EXCEEDED`, `404 TARGET_ACCOUNT_NOT_FOUND`, `409 IDEMPOTENCY_CONFLICT`, `422 CANNOT_MODIFY_SYSTEM_ACCOUNT`, `422 TARGET_ACCOUNT_NOT_ACTIVE`, `403` với customer/auditor.
 
 ## UC2. Xem số dư
 
@@ -69,7 +69,9 @@ Giao diện frontend đang hoàn thiện.
 - Cùng key, cùng nội dung: trả lại đúng response cũ, không trừ tiền lần hai.
 - Cùng key, khác nội dung: `409 IDEMPOTENCY_CONFLICT`.
 
-**Lỗi:** `400 IDEMPOTENCY_KEY_REQUIRED`, `404 SENDER_ACCOUNT_NOT_FOUND`, `404 TARGET_ACCOUNT_NOT_FOUND`, `422 SAME_ACCOUNT`, `422 INSUFFICIENT_FUNDS`, `422 SENDER_ACCOUNT_NOT_ACTIVE`, `422 TARGET_ACCOUNT_NOT_ACTIVE`.
+**Hạn mức:** tối đa 1.000.000.000đ mỗi giao dịch, vượt thì `400 AMOUNT_LIMIT_EXCEEDED`, không lưu giao dịch `failed`.
+
+**Lỗi:** `400 IDEMPOTENCY_KEY_REQUIRED`, `400 AMOUNT_LIMIT_EXCEEDED`, `404 SENDER_ACCOUNT_NOT_FOUND`, `404 TARGET_ACCOUNT_NOT_FOUND`, `422 SAME_ACCOUNT`, `422 INSUFFICIENT_FUNDS`, `422 SENDER_ACCOUNT_NOT_ACTIVE`, `422 TARGET_ACCOUNT_NOT_ACTIVE`.
 
 ## UC4. Lịch sử giao dịch
 

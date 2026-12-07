@@ -55,6 +55,7 @@ Tài khoản mẫu: `an@example.com`, `binh@example.com`, `chi@example.com` (m�
 | 3.6 | Số tiền 0, số âm, `1.234` | Bị chặn, không tạo giao dịch | [ ] | |
 | 3.7 | Bấm nút chuyển liên tục nhiều lần | Nút bị khóa khi đang gửi, chỉ có 1 giao dịch | [ ] | |
 | 3.8 | Gửi 2 lần cùng `Idempotency-Key` bằng Swagger hoặc curl (mục 6) | Lần 2 trả lại kết quả cũ, chỉ trừ tiền 1 lần | [ ] | |
+| 3.9 | An chuyển `1000000000.01` | Báo vượt hạn mức 1.000.000.000đ (`400 AMOUNT_LIMIT_EXCEEDED`), không tạo giao dịch | [ ] | |
 
 ## 4. Lịch sử giao dịch
 
@@ -173,6 +174,7 @@ Lấy `id` tài khoản khách từ API tra cứu (`GET /api/operator/accounts?a
 | 5h.9 | Auditor gọi API này | `403 FORBIDDEN` | [ ] | |
 | 5h.10 | `SELECT sum(balance) FROM accounts;` sau vài lần nạp | Vẫn `0.00` (quỹ trừ đúng bằng khách cộng) | [ ] | |
 | 5h.11 | Auditor `GET /api/audit-logs?action=deposit_completed` | Có dòng kèm `metadata.amount`, `metadata.accountNumber` | [ ] | |
+| 5h.12 | Nạp `1000000000.01`, rồi nạp `1000000000.00` | Lần đầu `400 AMOUNT_LIMIT_EXCEEDED`, số dư không đổi; lần sau `201` | [ ] | |
 
 ## 6. Toàn vẹn dữ liệu và kỹ thuật
 

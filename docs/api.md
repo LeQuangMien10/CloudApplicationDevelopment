@@ -120,7 +120,7 @@ SĐT chấp nhận dạng `0901...`, `+84901...` hoặc `84901...`, hệ thống
 { "accessToken": "<jwt>", "expiresIn": 900 }
 ```
 
-Chứa `@` → tra cứu theo email (chữ thường); không → chuẩn hóa SĐT về E.164 rồi tra cứu theo `phone`. Không dùng OTP lúc đăng nhập. Khóa đăng nhập sai của F9 đếm theo **identifier đã chuẩn hóa** — `0901234567` và `+84901234567` là một bucket, đổi định dạng không né được khóa.
+Chứa `@` → tra cứu theo email (chữ thường); không → chuẩn hóa SĐT về E.164 rồi tra cứu theo `phone`. Không dùng OTP lúc đăng nhập. Khóa đăng nhập sai của F9 đếm theo **tài khoản**: sai qua email hay qua SĐT của cùng một khách đều cộng vào một bộ đếm, và `0901234567`, `+84901234567` là cùng một SĐT, nên đổi định dạng hay đổi sang email đều không né được khóa. Identifier không khớp tài khoản nào thì đếm theo identifier đã chuẩn hóa.
 
 Rate limit và khóa đăng nhập (F9, F12):
 
@@ -130,13 +130,13 @@ Rate limit và khóa đăng nhập (F9, F12):
 | Chuyển khoản | 30 lần/phút | user | `RATE_LIMIT_TRANSFER_PER_MIN` |
 | Xin mã OTP | 5 lần/phút | IP | `RATE_LIMIT_OTP_PER_MIN` |
 | Đăng ký (F11) | 5 lần/phút | IP (bucket riêng của register, cùng env với xin mã) | `RATE_LIMIT_OTP_PER_MIN` |
-| Khóa đăng nhập | sai 5 lần trong 15 phút | identifier đã chuẩn hóa (email hoặc SĐT E.164, F12) | hằng số trong `login-attempts.service.ts` |
+| Khóa đăng nhập | sai 5 lần trong 15 phút | tài khoản: SĐT E.164 của user, không có SĐT thì email. Identifier không khớp tài khoản nào thì theo identifier đã chuẩn hóa (F12) | hằng số trong `login-attempts.service.ts` |
 
 - Vượt ngưỡng rate limit → `429 RATE_LIMITED`, kèm `details.retryAfter` (giây):
   `{"code":"RATE_LIMITED","message":"Quá nhiều yêu cầu, thử lại sau","requestId":"...","details":{"retryAfter":57}}`
 - Sai mật khẩu đủ 5 lần trong 15 phút → các lần thử sau (kể cả đúng mật khẩu) trả `423 LOGIN_TEMPORARILY_LOCKED` cho đến khi lần sai cũ nhất rời khỏi cửa sổ:
   `{"code":"LOGIN_TEMPORARILY_LOCKED","message":"Đăng nhập tạm khóa do sai mật khẩu nhiều lần, thử lại sau","requestId":"...","details":{"retryAfter":842}}`
-- Khi cả hai cùng chạm ngưỡng, **429 theo IP thắng** trong suốt thời gian IP còn bị chặn (mặc định ~60 giây kể từ request thứ 6): request không chạm đến phần kiểm tra khóa theo email. Muốn quan sát `423`, chờ hết block, đổi IP, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` (cách các test e2e của F9 dùng).
+- Khi cả hai cùng chạm ngưỡng, **429 theo IP thắng** trong suốt thời gian IP còn bị chặn (mặc định ~60 giây kể từ request thứ 6): request không chạm đến phần kiểm tra khóa đăng nhập. Muốn quan sát `423`, chờ hết block, đổi IP, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` (cách các test e2e của F9 dùng).
 - Mỗi lần thử đăng nhập được ghi vào bảng `login_attempts`; thành công giữa chừng đưa bộ đếm về 0 mà không cần xóa dòng cũ. Mọi lần bị khóa ghi audit log `auth_login_locked`. Mọi lần sai/thành công ghi `auth_login_failed`/`auth_login_success` như cũ.
 
 **`GET /api/auth/me`** → `200`
@@ -158,7 +158,7 @@ Idempotency-Key: <chuỗi ≤64 ký tự>
 { "transactionId": "<uuid>", "accountNumber": "100000000001", "amount": "500000.00", "balance": "10500000.00" }
 ```
 
-Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000` (được phép âm) trong cùng DB transaction với audit log `deposit_completed`. `amount` là chuỗi số dương, tối đa 2 chữ số thập phân; `content` tùy chọn ≤140 ký tự, lưu vào `description`. Chỉ tài khoản đích `active` mới nạp được; không nạp vào chính quỹ. Gửi lại cùng key cùng nội dung trả đúng response cũ; khác nội dung → `409 IDEMPOTENCY_CONFLICT`. Xem [frs UC1](frs/README.md).
+Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000` (được phép âm) trong cùng DB transaction với audit log `deposit_completed`. `amount` là chuỗi số dương, tối đa 2 chữ số thập phân, tối đa **1.000.000.000đ mỗi lần** (hạn mức mỗi giao dịch, chung với chuyển khoản), vượt thì `400 AMOUNT_LIMIT_EXCEEDED`; `content` tùy chọn ≤140 ký tự, lưu vào `description`. Chỉ tài khoản đích `active` mới nạp được; không nạp vào chính quỹ. Gửi lại cùng key cùng nội dung trả đúng response cũ; khác nội dung → `409 IDEMPOTENCY_CONFLICT`. Xem [frs UC1](frs/README.md).
 
 **`GET /api/accounts/lookup/100000000002`** → `200`. Màn hình chuyển khoản dùng để hiện tên người nhận. Chỉ trả 3 trường dưới đây, không trả số dư hay email. Số tài khoản không đủ 12 chữ số trả `400 VALIDATION_ERROR`. Không tồn tại hoặc là tài khoản hệ thống `000000000000` thì trả `404 TARGET_ACCOUNT_NOT_FOUND`.
 
@@ -307,6 +307,7 @@ Idempotency-Key: 6f1c2a7e-4b8d-4c55-9a51-0d6e2b7f3c11
 ```
 
 - Số tiền luôn gửi và nhận dạng **chuỗi**, tối đa 2 chữ số thập phân. Gửi dạng số sẽ bị `400 VALIDATION_ERROR`.
+- Hạn mức mỗi giao dịch **1.000.000.000đ** (chung với nạp tiền). Vượt thì `400 AMOUNT_LIMIT_EXCEEDED` kèm `details.maxAmount`, không lưu giao dịch `failed`, nên gửi lại cùng key với số tiền đúng vẫn được.
 - `description` không bắt buộc, tối đa 140 ký tự. Body có trường lạ (ví dụ `memo`) cũng bị `400`.
 - `Idempotency-Key` sinh khi mở form, tối đa 64 ký tự. Gửi lại cùng key và cùng body thì nhận lại đúng response cũ, tiền không bị trừ lần hai. Sinh key mới sau khi chuyển thành công, hoặc khi người dùng sửa nội dung lệnh.
 
@@ -361,6 +362,7 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | Dữ liệu sai định dạng, `details` liệt kê từng lỗi. Gồm cả `amount` vượt 16 chữ số phần nguyên (tối đa `9999999999999999.99`) và `Idempotency-Key` dài quá 64 ký tự |
 | 400 | `IDEMPOTENCY_KEY_REQUIRED` | Chuyển tiền thiếu header `Idempotency-Key` (TV3) |
+| 400 | `AMOUNT_LIMIT_EXCEEDED` | Chuyển khoản hoặc nạp tiền vượt hạn mức 1.000.000.000đ mỗi giao dịch, `details.maxAmount` là hạn mức |
 | 400 | `OTP_INVALID` | Mã OTP sai, đã dùng hoặc hết hạn — một mã lỗi chung, không tiết lộ chi tiết (F11) |
 | 401 | `UNAUTHORIZED` | Thiếu token, token sai hoặc hết hạn |
 | 401 | `INVALID_CREDENTIALS` | Sai email/số điện thoại hoặc mật khẩu (không phân biệt để tránh dò tài khoản, F12) |
