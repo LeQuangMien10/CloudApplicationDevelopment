@@ -3,7 +3,14 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { AuditAction } from '../audit/entities/audit-log.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AppException } from '../common/exceptions/app.exception.js';
-import type { ListFraudFlagsQuery } from './dto/list-fraud-flags.query.js';
+import {
+  FraudFlagSort,
+  type ListFraudFlagsQuery,
+} from './dto/list-fraud-flags.query.js';
+import type {
+  FraudFlagCounts,
+  FraudFlagStatsResponse,
+} from './dto/fraud-flag-stats.js';
 import type {
   FraudFlagPageResponse,
   FraudFlagResponse,
@@ -11,7 +18,7 @@ import type {
 import type { ReviewFraudFlagDto } from './dto/review-fraud-flag.dto.js';
 import {
   FraudFlagStatus,
-  type FraudRuleCode,
+  FraudRuleCode,
 } from './entities/fraud-flag.entity.js';
 
 /** Một dòng của câu SELECT cảnh báo, trước khi gom thành FraudFlagResponse. */
@@ -137,7 +144,10 @@ export class FraudFlagsService {
     return row ? toFraudFlagResponse(row) : null;
   }
 
-  /** Danh sách mới nhất trước, lọc theo trạng thái nếu có. */
+  /**
+   * Danh sách lọc theo trạng thái nếu có. Mặc định mới nhất trước; sort=score thì điểm cao
+   * trước, cùng điểm thì mới nhất trước, để Operator xử lý cảnh báo rủi ro cao trước.
+   */
   async findPaginated(
     query: ListFraudFlagsQuery,
   ): Promise<FraudFlagPageResponse> {
@@ -150,7 +160,7 @@ export class FraudFlagsService {
     )) as { total: number }[];
     const rows = (await this.dataSource.query(
       `SELECT ${FLAG_COLUMNS} ${FLAG_JOINS} ${filter}
-       ORDER BY f.created_at DESC, f.id DESC
+       ORDER BY ${ORDER_BY[query.sort]}
        LIMIT $${filterParams.length + 1} OFFSET $${filterParams.length + 2}`,
       [...filterParams, query.limit, (query.page - 1) * query.limit],
     )) as FraudFlagRow[];
@@ -162,6 +172,81 @@ export class FraudFlagsService {
       limit: query.limit,
     };
   }
+
+  /**
+   * Số cảnh báo theo từng luật và precision thực tế = confirmed / (confirmed + dismissed),
+   * lấy từ kết quả Operator xử lý (docs/phase2/ai.md mục 10). Tính trên cảnh báo tạo trong
+   * `days` ngày gần nhất. Mỗi luật trúng là một cảnh báo, nên một giao dịch trúng hai luật
+   * được đếm ở cả hai.
+   */
+  async stats(days: number): Promise<FraudFlagStatsResponse> {
+    const rows = (await this.dataSource.query(
+      `WITH w AS (SELECT now() - make_interval(days => $1) AS since)
+       SELECT w.since, f.rule_code AS "ruleCode",
+              count(f.id)::int AS total,
+              count(f.id) FILTER (WHERE f.status = 'open')::int AS open,
+              count(f.id) FILTER (WHERE f.status = 'confirmed')::int AS confirmed,
+              count(f.id) FILTER (WHERE f.status = 'dismissed')::int AS dismissed
+       FROM w LEFT JOIN fraud_flags f ON f.created_at >= w.since
+       GROUP BY w.since, f.rule_code`,
+      [days],
+    )) as ({ since: Date; ruleCode: FraudRuleCode | null } & Omit<
+      FraudFlagCounts,
+      'precision'
+    >)[];
+
+    const byRule = new Map(rows.map((r) => [r.ruleCode, r]));
+    const rules = Object.values(FraudRuleCode).map((ruleCode) => {
+      const r = byRule.get(ruleCode);
+      const counts: FraudFlagCountsData = withPrecision({
+        total: r?.total ?? 0,
+        open: r?.open ?? 0,
+        confirmed: r?.confirmed ?? 0,
+        dismissed: r?.dismissed ?? 0,
+      });
+      return { ruleCode, ...counts };
+    });
+    const sum = (key: 'total' | 'open' | 'confirmed' | 'dismissed') =>
+      rules.reduce((acc, r) => acc + r[key], 0);
+
+    return {
+      days,
+      since: rows[0].since,
+      overall: withPrecision({
+        total: sum('total'),
+        open: sum('open'),
+        confirmed: sum('confirmed'),
+        dismissed: sum('dismissed'),
+      }),
+      rules,
+    };
+  }
+}
+
+/** Dạng dữ liệu thuần của FraudFlagCounts, để trải được vào object kết quả. */
+type FraudFlagCountsData = Pick<
+  FraudFlagCounts,
+  'total' | 'open' | 'confirmed' | 'dismissed' | 'precision'
+>;
+
+/** Cột id làm mốc cuối để thứ tự ổn định khi phân trang. */
+const ORDER_BY: Record<FraudFlagSort, string> = {
+  [FraudFlagSort.NEWEST]: 'f.created_at DESC, f.id DESC',
+  [FraudFlagSort.SCORE]: 'f.score DESC, f.created_at DESC, f.id DESC',
+};
+
+function withPrecision(
+  counts: Omit<FraudFlagCounts, 'precision'>,
+): FraudFlagCountsData {
+  const { total, open, confirmed, dismissed } = counts;
+  const reviewed = confirmed + dismissed;
+  return {
+    total,
+    open,
+    confirmed,
+    dismissed,
+    precision: reviewed === 0 ? null : confirmed / reviewed,
+  };
 }
 
 function toFraudFlagResponse(row: FraudFlagRow): FraudFlagResponse {
