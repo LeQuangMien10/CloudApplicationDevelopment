@@ -461,6 +461,35 @@ describe('POST /api/transactions/transfer (DB thật)', () => {
     }
   });
 
+  // 6c. Chuyển vào quỹ không khóa dòng quỹ (issue #38)
+  it('6c. chuyển vào tài khoản quỹ không chờ khóa dòng quỹ: lệnh nạp tiền đang giữ khóa vẫn trả 404 ngay', async () => {
+    const fund = await dataSource
+      .getRepository(Account)
+      .findOneByOrFail({ accountNumber: '000000000000', isSystem: true });
+    const holder = ownerDataSource.createQueryRunner();
+    await holder.connect();
+    await holder.startTransaction();
+    try {
+      // Giả lập lệnh nạp tiền đang giữ khóa dòng tài khoản quỹ
+      await holder.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', [
+        fund.id,
+      ]);
+      const started = Date.now();
+      const response = await request(app.getHttpServer())
+        .post(transferPath)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .set('Idempotency-Key', key())
+        .send({ ...transferBody(), toAccountNumber: fund.accountNumber })
+        .expect(404);
+      expect(response.body.code).toBe('TARGET_ACCOUNT_NOT_FOUND');
+      // Nếu chuyển khoản khóa dòng quỹ, request phải chờ tới khi holder rollback
+      expect(Date.now() - started).toBeLessThan(2000);
+    } finally {
+      await holder.rollbackTransaction();
+      await holder.release();
+    }
+  });
+
   // 7. Thiếu Idempotency-Key trong Header
   it('7.từ chối khi thiếu Idempotency-Key header', async () => {
     const response = await request(app.getHttpServer())

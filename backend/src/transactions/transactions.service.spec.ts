@@ -85,19 +85,35 @@ describe('TransactionsService.transfer — chặn tài khoản quỹ', () => {
     balance: '5000000.00',
   } as Account;
 
-  /** Mock findOne theo where: id + userId cho bên gửi, accountNumber cho bên nhận. */
+  /**
+   * Mock findOne theo where như PostgreSQL: id + userId cho bên gửi, accountNumber cho
+   * bên nhận, và lọc isSystem nếu câu truy vấn có điều kiện này.
+   */
   function accountsExist(...accounts: Account[]) {
     accountRepo.findOne.mockImplementation(async ({ where }) => {
+      const candidates = accounts.filter(
+        (a) => where.isSystem === undefined || a.isSystem === where.isSystem,
+      );
       if (where.accountNumber) {
         return (
-          accounts.find((a) => a.accountNumber === where.accountNumber) ?? null
+          candidates.find((a) => a.accountNumber === where.accountNumber) ??
+          null
         );
       }
       return (
-        accounts.find((a) => a.id === where.id && a.userId === where.userId) ??
-        null
+        candidates.find(
+          (a) => a.id === where.id && a.userId === where.userId,
+        ) ?? null
       );
     });
+  }
+
+  /** Mọi câu lấy tài khoản đều lọc isSystem = false: quỹ không bao giờ bị khóa dòng. */
+  function expectEveryAccountQueryExcludesFund() {
+    expect(accountRepo.findOne).toHaveBeenCalled();
+    for (const [options] of accountRepo.findOne.mock.calls) {
+      expect(options.where.isSystem).toBe(false);
+    }
   }
 
   function expectNothingWritten() {
@@ -146,6 +162,7 @@ describe('TransactionsService.transfer — chặn tài khoản quỹ', () => {
       'Không tìm thấy tài khoản người nhận',
     );
     expectNothingWritten();
+    expectEveryAccountQueryExcludesFund();
   });
 
   it('admin chuyển từ tài khoản quỹ đang dương: 404 SENDER_ACCOUNT_NOT_FOUND, không ghi gì', async () => {
@@ -163,6 +180,20 @@ describe('TransactionsService.transfer — chặn tài khoản quỹ', () => {
     expect((err as AppException).message).toBe(
       'Không tìm thấy tài khoản người gửi',
     );
+    expectNothingWritten();
+    expectEveryAccountQueryExcludesFund();
+  });
+
+  it('admin chuyển từ quỹ tới chính quỹ: 404 SENDER_ACCOUNT_NOT_FOUND, không lộ SAME_ACCOUNT', async () => {
+    const err = await service
+      .transfer({ id: 'admin-1', role: 'admin' } as never, 'key-3', {
+        fromAccountId: fund.id,
+        toAccountNumber: fund.accountNumber,
+        amount: '1000.00',
+      })
+      .catch((e: unknown) => e);
+
+    expect((err as AppException).code).toBe('SENDER_ACCOUNT_NOT_FOUND');
     expectNothingWritten();
   });
 });
