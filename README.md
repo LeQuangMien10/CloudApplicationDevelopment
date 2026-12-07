@@ -8,6 +8,7 @@ Backend ngân hàng số mô phỏng: tài khoản, chuyển khoản nội bộ,
 ```
 backend/    NestJS + TypeORM + PostgreSQL
 frontend/   React + Vite (TV4 Tú)
+ai/         Isolation Forest, dịch vụ chấm điểm Python (ai/README.md)
 infra/      Docker, CI/CD, cloud (TV5 Hiếu)
 docs/       Kế hoạch, database, API, ADR
 docker-compose.yml   PostgreSQL và backend cho môi trường dev
@@ -75,7 +76,7 @@ Tài khoản mẫu sau khi seed:
 
 | Thành viên | Vai trò | Thư mục chính |
 |---|---|---|
-| TV1 Miền | Trưởng nhóm backend, đối soát, ADR, đánh giá AI | `backend/src/database`, `backend/src/common`, `docs/` |
+| TV1 Miền | Trưởng nhóm backend, đối soát, ADR, AI | `backend/src/database`, `backend/src/common`, `ai/`, `docs/` |
 | TV2 Châu Anh | Xác thực, phân quyền, audit log, khóa tài khoản | `backend/src/auth`, `backend/src/users`, `backend/src/audit` |
 | TV3 Nhật | Giao dịch, worker, phát hiện bất thường | `backend/src/transactions`, `backend/src/accounts`, `backend/src/worker`, `backend/src/fraud` |
 | TV4 Tú | Frontend | `frontend/` |

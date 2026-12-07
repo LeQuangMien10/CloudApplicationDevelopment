@@ -89,10 +89,12 @@ Tỷ lệ bất thường mặc định khoảng 2% số giao dịch. Mỗi giao
 | `NEW_PAYEE_LARGE` | Người nhận chưa từng giao dịch, số tiền lớn | `NEW_PAYEE_LARGE` |
 | `ACCOUNT_DRAIN` | Chuyển đi hơn 90% số dư | `DRAIN_ACCOUNT` |
 | `ODD_HOUR_LARGE` | Số tiền lớn vừa phải, từ 0 giờ đến 5 giờ | Không luật nào |
-| `MULE_FAN_IN` | Một tài khoản `mule` nhận từ nhiều người gửi khác nhau trong 24 giờ rồi chuyển đi gần hết | Không luật nào |
+| `MULE_FAN_IN` | Một tài khoản `mule` nhận từ nhiều người gửi khác nhau trong 24 giờ rồi chuyển đi gần hết, tách thành 2 đến 3 lệnh | Không luật nào |
 | `SUBTLE_COMBO` | Mỗi chỉ số chỉ hơi lệch, dưới ngưỡng của luật, nhưng lệch cùng lúc nhiều chỉ số | Không luật nào |
 
-Ba loại cuối là phần luật cố định không bắt được. Đây là chỗ để kiểm chứng model có thêm giá trị hay không. Nếu chỉ sinh những loại mà luật bắt được thì phép so sánh không có ý nghĩa.
+Ba loại cuối là phần luật cố định không bắt được. Đây là chỗ để kiểm chứng model có thêm giá trị hay không. Nếu chỉ sinh những loại mà luật bắt được thì phép so sánh không có ý nghĩa. Vì vậy từng giao dịch của ba loại này phải nằm dưới mọi ngưỡng ở mục 5:
+- **`MULE_FAN_IN`:** mỗi lệnh chuyển đi nhỏ hơn 90% số dư lúc đó, tổng các lệnh vẫn gần hết số dư. Chuyển một lệnh hết số dư thì `DRAIN_ACCOUNT` bắt được. Mỗi lần nhận và mỗi lệnh chuyển đi dưới 20.000.000đ, vì người nhận đều là người mới.
+- **`ODD_HOUR_LARGE`, `SUBTLE_COMBO`:** `amount_to_avg30` dưới 10, `tx_count_5m` dưới 5, chuyển cho người mới thì dưới 20.000.000đ, `drain_ratio` dưới 0,9.
 
 **Gắn nhãn cho mẫu gồm nhiều giao dịch** (`VELOCITY_BURST`, `MULE_FAN_IN`):
 - Mọi giao dịch của mẫu đều có `label = 1` và chung một `anomaly_group_id`. Với `MULE_FAN_IN` là cả các lần nhận tiền lẫn lần chuyển đi.
@@ -173,7 +175,7 @@ Tính tại thời điểm giao dịch, **chỉ dùng dữ liệu trước giao 
   "trainedAt": "...", "trainRows": 37500, "dataSeed": 42 }
 ```
 
-- **Điểm rủi ro:** `score = -score_samples(x)`, chuẩn hóa về khoảng 0 đến 1 theo phân bố trên tập huấn luyện. Điểm càng cao càng bất thường.
+- **Điểm rủi ro:** `score = -score_samples(x)`, chuẩn hóa min-max theo giá trị nhỏ nhất và lớn nhất trên tập huấn luyện, rồi kẹp vào khoảng 0 đến 1. Điểm càng cao càng bất thường. Hai giá trị dùng để chuẩn hóa lưu trong metadata (`scoreNormalization`).
 - **Ngưỡng:** chọn để tỷ lệ cảnh báo sai không quá 5 trên 1.000 giao dịch bình thường, trên phần dữ liệu dành để chọn ngưỡng (mục 3.4). Lý do: mỗi cảnh báo tốn thời gian của Operator, nên số cảnh báo sai là ràng buộc chính. Với tải khoảng 10.000 giao dịch mỗi ngày, mức này là **khoảng 50 cảnh báo sai mỗi ngày chỉ riêng từ model** (cần chốt, mục 13).
 - File model không commit vào repo. Image của dịch vụ huấn luyện lại lúc build từ dữ liệu sinh với seed cố định, nên build lại vẫn ra đúng model đó.
 
@@ -264,6 +266,8 @@ Dàn ý, viết sau khi có kết quả đánh giá:
 ai/
   data/generate.py      sinh dữ liệu giả lập (mục 3)
   features.py           tính đặc trưng offline (mục 4)
+  rules.py              4 luật F6 bản Python, cho cấu hình A (mục 5, 8)
+  model.py              Isolation Forest, chuẩn hóa điểm, lưu và đọc model (mục 6)
   train.py              huấn luyện, chọn ngưỡng, lưu model và metadata (mục 6)
   evaluate.py           đánh giá 3 cấu hình (mục 8)
   service/app.py        dịch vụ chấm điểm (mục 7)
@@ -272,6 +276,8 @@ ai/
   tests/                test sinh dữ liệu, đặc trưng, API của dịch vụ
   tests/fixtures/       bộ dữ liệu nhỏ cố định cho kiểm tra khớp Python và SQL (mục 4), có commit
 ```
+
+Cách chạy và tình trạng từng phần ở [ai/README.md](../../ai/README.md).
 
 CI thêm job `ai`: cài thư viện, chạy test, build image.
 

@@ -56,7 +56,14 @@ export class FraudHandler implements OnModuleInit {
 
     const flags: { ruleCode: FraudRuleCode; score: number }[] =
       evaluateFraudRules(featureSet, this.config);
+    const startedAt = performance.now();
     const model = await this.scorer.score(featureSet.features);
+    if (model) {
+      // Giám sát (ai.md mục 10): không log thông tin định danh ngoài transactionId
+      this.logger.log(
+        `Chấm điểm giao dịch ${transactionId}: model ${model.modelVersion}, score ${model.score.toFixed(4)}, ${Math.round(performance.now() - startedAt)} ms`,
+      );
+    }
     if (model?.isAnomaly) {
       flags.push({
         ruleCode: FraudRuleCode.ML_ANOMALY,

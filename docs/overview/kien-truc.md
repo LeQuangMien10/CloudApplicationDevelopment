@@ -73,7 +73,7 @@ Khung nét đứt là thành phần dự kiến.
 | ④ | Ứng dụng API | Toàn bộ nghiệp vụ, chia module theo capability. Không giữ trạng thái giữa các request | Có |
 | ⑤ | Database giao dịch | Nguồn dữ liệu duy nhất, đảm bảo ACID. Kiêm hàng đợi sự kiện (bảng outbox), không dùng message broker riêng | Có |
 | ⑥ | Worker | Process riêng, cùng codebase với API, không mở HTTP. Lấy sự kiện từ outbox, chạy việc định kỳ | Có: vòng xử lý outbox, handler luật bất thường (F6), đối soát mỗi ngày và quét giao dịch treo mỗi 5 phút (F7). Chưa gọi dịch vụ chấm điểm |
-| ⑦ | Dịch vụ chấm điểm rủi ro | Chấm điểm giao dịch bằng mô hình học máy, chỉ để gắn cờ | Dự kiến tuần 11 |
+| ⑦ | Dịch vụ chấm điểm rủi ro | Chấm điểm giao dịch bằng mô hình học máy, chỉ để gắn cờ | Có image, chạy với model tạm. Chưa có trong docker compose, worker chưa gọi |
 | ⑧ | Dịch vụ email | Gửi cảnh báo giao dịch bị gắn cờ tới Operator, Auditor, Admin | Dự kiến, chờ phân công |
 | ⑨ | Kho backup | Lưu bản sao database ở ngoài máy chủ | Dự kiến tuần 9 |
 | ⑩ | Giám sát | Dashboard 4 golden signals, SLO, cảnh báo | Dự kiến tuần 10 |
@@ -93,7 +93,7 @@ Vì sao không tách microservice: chuyển tiền phải trừ, cộng và ghi 
 | `outbox` | Ghi sự kiện trong transaction của nghiệp vụ | `outbox_events` | TV3 | Có |
 | `reconciliation` | Đối soát số dư với sổ cái, quét giao dịch treo | `reconciliation_reports` | TV1 | Có |
 | `worker` | Process nền: lấy sự kiện từ outbox, gọi handler đã đăng ký qua `OutboxHandlerRegistry`, mỗi sự kiện một transaction, thử lại có backoff | `outbox_events` | TV3 | Có. Handler đầu tiên ở F6 |
-| `fraud` | Luật bất thường chạy trong worker (`FraudWorkerModule`), API để Operator xử lý cảnh báo | `fraud_flags` | TV3 | Có phần luật trong worker. API cho Operator dự kiến tuần 8 |
+| `fraud` | Luật bất thường chạy trong worker (`FraudWorkerModule`), API để Operator xem và xử lý cảnh báo (`FraudModule` trong backend) | `fraud_flags` | TV3 | Có. Chưa gọi dịch vụ chấm điểm |
 | `health` | Kiểm tra ứng dụng và kết nối database | | TV5 | Có |
 | `common`, `database` | Định dạng lỗi, `requestId`, migration, seed | | TV1 | Có |
 
@@ -301,7 +301,7 @@ Mọi API dùng JSON, xác thực bằng token Bearer, lỗi theo định dạng
 | 4 | `POST /api/transactions/transfer` | Chuyển tiền | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Khoảng 10.000 lệnh mỗi ngày | Internet, cổng 443 | Bắt buộc header `Idempotency-Key` |
 | 5 | `GET /api/transactions`, `GET /api/transactions/:id` | Lịch sử, trạng thái giao dịch | HTTPS, JSON | Web client | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Giao dịch của người khác trả `404` |
 | 6 | `GET /api/operator/accounts?accountNumber=`, `PATCH /api/operator/accounts/:id/status` | Tra cứu, khóa, mở tài khoản | HTTPS, JSON | Web client (Operator, Auditor) | Vào | Reverse proxy | Đồng bộ | Hiếm | Internet, cổng 443 | Tra cứu: Auditor không nhận số dư. Khóa, mở: chỉ Operator, Admin, ghi audit log |
-| 7 | `GET`, `PATCH /api/operator/fraud-flags` | Xem, xử lý cảnh báo | HTTPS, JSON | Web client (Operator) | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Dự kiến tuần 8 |
+| 7 | `GET`, `PATCH /api/operator/fraud-flags` | Xem, xử lý cảnh báo | HTTPS, JSON | Web client (Operator) | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Có API, chờ màn hình (F8) |
 | 8 | `GET /api/audit-logs` | Tra cứu audit log | HTTPS, JSON | Web client (Auditor) | Vào | Reverse proxy | Đồng bộ | Theo yêu cầu | Internet, cổng 443 | Chỉ đọc |
 | 9 | `POST /api/reconciliation/run`, `GET /api/reconciliation/reports`, `GET /api/reconciliation/reports/:id` | Chạy, xem đối soát | HTTPS, JSON | Web client (Admin, Auditor) | Vào | Reverse proxy | Đồng bộ | Hằng ngày | Internet, cổng 443 | Auditor chỉ xem, admin chạy tay |
 | 10 | `GET /api/admin/users`, `PATCH /api/admin/users/:id/status` | Quản lý user | HTTPS, JSON | Web client (Admin) | Vào | Reverse proxy | Đồng bộ | Hiếm | Internet, cổng 443 | |

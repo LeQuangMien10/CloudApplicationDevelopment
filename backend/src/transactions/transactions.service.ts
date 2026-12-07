@@ -18,7 +18,11 @@ import { AuditService } from '../audit/audit.service.js';
 import { AuditAction } from '../audit/entities/audit-log.entity.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { OutboxEventType } from '../outbox/entities/outbox-event.entity.js';
-import { normalizeAmount } from '../common/money.js';
+import {
+  exceedsTransactionLimit,
+  MAX_TRANSACTION_AMOUNT,
+  normalizeAmount,
+} from '../common/money.js';
 import type { RequestUser } from '../auth/jwt.strategy.js';
 
 /** Lỗi nghiệp vụ được lưu thành giao dịch failed (F4). Các lỗi khác không lưu. */
@@ -197,6 +201,16 @@ export class TransactionsService {
         'Dữ liệu không hợp lệ',
         HttpStatus.BAD_REQUEST,
         ['Idempotency-Key không được vượt quá 64 ký tự'],
+      );
+    }
+    // Hạn mức mỗi giao dịch: lỗi nhập liệu, chặn trước khi giữ chỗ key và trước khi
+    // ghi giao dịch failed, nên gửi lại cùng key với số tiền đúng vẫn được
+    if (exceedsTransactionLimit(dto.amount)) {
+      throw new AppException(
+        'AMOUNT_LIMIT_EXCEEDED',
+        'Số tiền mỗi giao dịch không được vượt quá 1.000.000.000đ',
+        HttpStatus.BAD_REQUEST,
+        { maxAmount: MAX_TRANSACTION_AMOUNT },
       );
     }
 

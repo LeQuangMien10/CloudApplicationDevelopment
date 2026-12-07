@@ -11,6 +11,18 @@ export const AMOUNT_REGEX = /^(?!0+(?:\.0{1,2})?$)\d{1,16}(?:\.\d{1,2})?$/;
 export const DEFAULT_CURRENCY = 'VND';
 
 /**
+ * Hạn mức mỗi giao dịch, áp dụng cho chuyển khoản và nạp tiền: 1 tỷ đồng. Hằng số nghiệp vụ
+ * trong code như LOCKOUT_THRESHOLD. Chặn gõ thừa số 0 (threat model rủi ro 7) và giữ số dư,
+ * nhất là tài khoản quỹ luôn âm dần, xa giới hạn của numeric(18,2).
+ */
+export const MAX_TRANSACTION_AMOUNT = '1000000000.00';
+
+/** Số tiền (đã qua AMOUNT_REGEX) có vượt hạn mức mỗi giao dịch không. So bằng BigInt. */
+export function exceedsTransactionLimit(amount: string): boolean {
+  return toMinorUnits(amount) > toMinorUnits(MAX_TRANSACTION_AMOUNT);
+}
+
+/**
  * Đưa số tiền đã qua AMOUNT_REGEX về đúng dạng DB trả về cho numeric(18,2),
  * ví dụ "0001000.5" → "1000.50", "1000" → "1000.00". Tính bằng BigInt, không qua number.
  */
