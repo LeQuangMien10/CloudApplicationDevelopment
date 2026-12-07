@@ -161,3 +161,33 @@ Nên giữ mức 5 trên 1.000. Nếu Operator có thêm thời gian xem, tăng 
 - Cảnh báo sai của luật (32,8 trên 1.000) cao vì dữ liệu cố ý có nhiều giao dịch bình thường trúng luật. Con số này không phản ánh luật trên dữ liệu thật.
 - Ngưỡng chọn trên 5 ngày, khoảng 3.500 giao dịch bình thường: cảnh báo sai thực tế có thể lệch khỏi mục tiêu như ở seed 7.
 - Model không học lại theo thời gian. Hành vi người dùng đổi thì phải huấn luyện và chọn ngưỡng lại.
+- Nhãn ở đây có ngay lúc sinh dữ liệu. Thực tế nhãn gian lận đến trễ vài tuần, qua khiếu nại và tra soát, nên ngưỡng không thể chọn ngay bằng nhãn như ở đây. Khi chạy thật, thước đo sớm nhất là kết quả Operator xác nhận hay bác bỏ cảnh báo (ai.md mục 10).
+
+## 8. Đối chiếu với nghiệp vụ ngân hàng
+
+**Phạm vi: giám sát sau giao dịch.** Hệ thống chấm điểm sau khi tiền đã chuyển, qua outbox và worker (ADR 003, ADR 007). Cách này giống giám sát giao dịch phục vụ phòng chống rửa tiền: phát hiện để Operator điều tra, khóa tài khoản, tra soát. Nó **không ngăn được** tiền đi trong một vụ lừa đảo chuyển khoản. Ngân hàng ở Việt Nam chặn loại này **trước** khi chuyển:
+- Quyết định 2345/QĐ-NHNN: chuyển từ 10 triệu đồng một lần hoặc trên 20 triệu đồng một ngày phải xác thực sinh trắc học.
+- Hệ thống SIMO của Ngân hàng Nhà nước: tài khoản nhận nằm trong danh sách nghi lừa đảo thì app cảnh báo, ngân hàng có thể đòi xác thực thêm hoặc chặn. Khách vẫn là người quyết định có chuyển tiếp hay không.
+
+**Tiêu chí phát hiện giao dịch bất thường ở Điều 15 Thông tư 50/2024/TT-NHNN:**
+
+| Tiêu chí | Trong hệ thống |
+|---|---|
+| Thời gian | Có: `hour_sin`, `hour_cos`, loại `ODD_HOUR_LARGE` |
+| Tần suất | Có: `tx_count_5m`, `tx_count_1h`, `tx_count_24h`, luật `HIGH_VELOCITY` |
+| Số tiền | Có: `log_amount`, `amount_to_avg30`, `drain_ratio`, luật `LARGE_AMOUNT`, `DRAIN_ACCOUNT`, hạn mức 1 tỷ đồng mỗi giao dịch |
+| Số lần đăng nhập sai | Có khóa đăng nhập (F9), nhưng chưa đưa vào chấm điểm giao dịch |
+| Vị trí địa lý | Chưa có |
+
+**Cách vận hành đã khớp với thực tế:**
+- Luật kết hợp model. Ngưỡng đặt theo số cảnh báo sai mà Operator phải xem thêm, cùng tinh thần với cách ngân hàng đặt model lên trên hệ thống luật để giảm cảnh báo sai.
+- Kết quả xác định, model có phiên bản, build lại ra đúng model, có báo cáo thử nhiều ngưỡng: đủ để giải thích và kiểm tra lại.
+- Có người duyệt (Operator xác nhận hoặc bác bỏ), lỗi chấm điểm không làm hỏng chuyển tiền.
+- Hàng đợi cảnh báo xếp được theo điểm rủi ro, và precision thực tế theo từng luật lấy từ quyết định của Operator (`GET /api/operator/fraud-flags?sort=score`, `GET /api/operator/fraud-flags/stats`).
+
+**Chưa làm, để hướng phát triển:**
+- Kiểm tra trước khi chuyển: tài khoản nhận đã có cảnh báo được xác nhận thì hiện cảnh báo cho người gửi, theo kiểu SIMO. Điểm rủi ro cao thì đòi OTP thêm, dùng lại luồng OTP của F11.
+- Chấm điểm theo tài khoản thay vì từng giao dịch. Tài khoản trung gian thường lộ ra qua cả chuỗi giao dịch nhiều bước, phân tích đồ thị bắt tốt hơn. Ở đây model bắt đủ 4/4 mẫu `MULE_FAN_IN` theo mẫu nhưng chỉ 31% theo giao dịch.
+- Thêm đặc trưng số lần đăng nhập sai trước giao dịch. "Đăng nhập sai nhiều lần rồi chuyển gần hết tiền" là dấu hiệu chiếm đoạt tài khoản. Bảng `login_attempts` đã có, nhưng phải sửa cả SQL, Python, fixture và huấn luyện lại.
+- Phân nhóm khách hàng. Ngân hàng tách cá nhân và doanh nghiệp, có danh sách trả lương đã biết, nên các đợt chi lương không thành cảnh báo. Đây là nguồn chính của 32,8 cảnh báo sai trên 1.000 của luật.
+- Báo cáo giao dịch từ 400 triệu đồng lên Ngân hàng Nhà nước (Quyết định 11/2023/QĐ-TTg). Đây là nghĩa vụ phòng chống rửa tiền, khác với phát hiện bất thường.

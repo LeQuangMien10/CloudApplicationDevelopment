@@ -10,6 +10,8 @@ UC7 cần chấm từng giao dịch chuyển khoản để Operator xem các gia
 
 Ràng buộc chính là thời gian của Operator. Mỗi cảnh báo sai tốn một lượt xem, nên số cảnh báo sai quan trọng hơn việc bắt thêm vài phần trăm.
 
+Phạm vi là **giám sát sau giao dịch**: phát hiện để Operator điều tra, khóa tài khoản, tra soát. Ngăn tiền đi trước khi chuyển, như xác thực sinh trắc học theo Quyết định 2345/QĐ-NHNN hay cảnh báo tài khoản nhận theo kiểu SIMO, nằm ngoài ADR này ([ai-danh-gia.md](../phase2/ai-danh-gia.md) mục 8).
+
 Nhóm không có nhãn gian lận thật. Dữ liệu để huấn luyện và đánh giá là dữ liệu giả lập có nhãn do nhóm sinh ([ai.md](../phase2/ai.md) mục 3).
 
 ## Các phương án
@@ -54,4 +56,6 @@ Ngoài số liệu:
 - **Ngưỡng cần chọn lại khi hành vi thay đổi.** Model huấn luyện lúc build image, không tự học lại. Ngưỡng hiện chọn trên 5 ngày, khoảng 3.500 giao dịch bình thường, nên cảnh báo sai thực tế có thể lệch mục tiêu (tới 8,8 trên 1.000 ở một seed).
 - **Số liệu chỉ có giá trị trên dữ liệu giả lập.** Luật, model và dữ liệu cùng dựa trên giả định của nhóm về hành vi khách hàng.
 - **Model và luật có thể gắn cờ cùng một giao dịch.** Operator thấy 2 mục cảnh báo cho 1 giao dịch. Không tốn thêm lượt xem, nhưng danh sách dài hơn.
+- **Phát hiện sau khi tiền đã đi.** Với lừa đảo chuyển khoản, cảnh báo chỉ giúp tra soát và chặn tài khoản nhận cho các giao dịch sau, không giữ lại được giao dịch đã chuyển.
+- **Nhãn thật đến trễ vài tuần.** Khi chạy thật, ngưỡng chỉnh theo precision từ quyết định của Operator (`GET /api/operator/fraud-flags/stats`), không đợi nhãn gian lận.
 - **Thêm một dịch vụ để vận hành:** image khoảng 570 MB, cần thêm vào docker compose và giám sát.
