@@ -176,7 +176,8 @@ Tính tại thời điểm giao dịch, **chỉ dùng dữ liệu trước giao 
 ```
 
 - **Điểm rủi ro:** `score = -score_samples(x)`, chuẩn hóa min-max theo giá trị nhỏ nhất và lớn nhất trên tập huấn luyện, rồi kẹp vào khoảng 0 đến 1. Điểm càng cao càng bất thường. Hai giá trị dùng để chuẩn hóa lưu trong metadata (`scoreNormalization`).
-- **Ngưỡng:** chọn để tỷ lệ cảnh báo sai không quá 5 trên 1.000 giao dịch bình thường, trên phần dữ liệu dành để chọn ngưỡng (mục 3.4). Lý do: mỗi cảnh báo tốn thời gian của Operator, nên số cảnh báo sai là ràng buộc chính. Với tải khoảng 10.000 giao dịch mỗi ngày, mức này là **khoảng 50 cảnh báo sai mỗi ngày chỉ riêng từ model** (cần chốt, mục 13).
+- **Ngưỡng:** chọn để model gắn cờ thêm không quá 5 trên 1.000 giao dịch bình thường **mà luật không bắt**, trên phần dữ liệu dành để chọn ngưỡng (mục 3.4). Lý do: mỗi cảnh báo tốn thời gian của Operator, nên số cảnh báo sai là ràng buộc chính. Giao dịch luật đã bắt thì Operator đằng nào cũng xem, model gắn thêm cờ không tốn thêm lượt xem, nên không tính. Với tải khoảng 10.000 giao dịch mỗi ngày, mức này là **khoảng 50 cảnh báo sai mỗi ngày thêm vào ngoài luật**.
+  - Bản đầu tính trên mọi giao dịch bình thường. Kết quả đánh giá cho thấy cách đó đẩy ngưỡng lên quá cao vì phần đuôi điểm cao toàn là giao dịch luật đã bắt (chi lương hàng loạt), model gần như không bắt thêm được gì. Chi tiết ở [ai-danh-gia.md](ai-danh-gia.md) mục 2.
 - File model không commit vào repo. Image của dịch vụ huấn luyện lại lúc build từ dữ liệu sinh với seed cố định, nên build lại vẫn ra đúng model đó.
 
 ## 7. Dịch vụ chấm điểm
@@ -313,6 +314,9 @@ Bước 1 đến 4 không phụ thuộc F6, làm song song với F6 được. F6
 - Bộ ngắt mạch, `SCORING_URL` để trống thì bỏ qua model, không chấm bù (mục 2).
 - Nhật làm script nạp CSV vào DB (mục 12).
 
+**Đã chốt sau đánh giá** (bước 7, [ai-danh-gia.md](ai-danh-gia.md)):
+- Ngưỡng tính trên giao dịch bình thường mà luật không bắt, tối đa 5 cảnh báo sai thêm trên 1.000 (mục 6). Kết quả: recall của luật kết hợp model 0,558 so với 0,454 của riêng luật, thêm khoảng 5,5 cảnh báo sai trên 1.000.
+- Worker (#40): `422` từ dịch vụ là lỗi phía worker, ghi log `error`, không tính cho bộ ngắt mạch. Các `4xx` khác tính là dịch vụ lỗi.
+
 **Còn mở:**
-- Ràng buộc tối đa 5 cảnh báo sai trên 1.000 giao dịch, tức khoảng 50 cảnh báo sai mỗi ngày từ model (mục 6). Chốt lại sau khi có kết quả đánh giá.
 - Gửi email cảnh báo có làm trong phạm vi này không. Hiện kiến trúc ghi là dự kiến, chưa có người làm.
