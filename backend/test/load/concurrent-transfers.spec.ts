@@ -1,7 +1,14 @@
 import {
   type AccountGroup,
   buildTransferPlan,
+  type CheckInput,
+  codeBreakdown,
+  evaluateChecks,
   expectedOutcome,
+  latencyStats,
+  loadConfig,
+  percentile,
+  summarizeLatency,
   HOT_TRANSFERS_PER_SENDER,
   type LoadAccount,
   LOW_BALANCE_AMOUNT,
@@ -115,21 +122,21 @@ describe('expectedOutcome', () => {
   });
 });
 
-describe('toCsv', () => {
-  const result = (over: Partial<TransferResult>): TransferResult => ({
-    index: 0,
-    scenario: 'cross',
-    fromAccountNumber: '900000000000',
-    toAccountNumber: '900000000001',
-    amount: '10000.00',
-    httpStatus: 201,
-    code: 'OK',
-    transactionId: 'tx-1',
-    startOffsetMs: 0.123,
-    latencyMs: 12.3456,
-    ...over,
-  });
+const result = (over: Partial<TransferResult>): TransferResult => ({
+  index: 0,
+  scenario: 'cross',
+  fromAccountNumber: '900000000000',
+  toAccountNumber: '900000000001',
+  amount: '10000.00',
+  httpStatus: 201,
+  code: 'OK',
+  transactionId: 'tx-1',
+  startOffsetMs: 0.123,
+  latencyMs: 12.3456,
+  ...over,
+});
 
+describe('toCsv', () => {
   it('có header, sắp theo index, ms làm tròn 2 chữ số, null thành ô trống', () => {
     const csv = toCsv([
       result({
@@ -151,5 +158,143 @@ describe('toCsv', () => {
   it('ô có dấu phẩy, nháy kép thì bọc nháy kép', () => {
     const csv = toCsv([result({ code: 'A,"B"' })]);
     expect(csv).toContain(',"A,""B""",');
+  });
+});
+
+describe('percentile, latencyStats', () => {
+  const oneToHundred = Array.from({ length: 100 }, (_, i) => i + 1);
+
+  it('nearest-rank: phần tử thứ ceil(p/100 * n)', () => {
+    expect(percentile(oneToHundred, 50)).toBe(50);
+    expect(percentile(oneToHundred, 95)).toBe(95);
+    expect(percentile(oneToHundred, 99)).toBe(99);
+    expect(percentile([7, 9, 10], 50)).toBe(9);
+    expect(percentile([7], 99)).toBe(7);
+  });
+
+  it('tự sắp, làm tròn 2 chữ số; dãy rỗng trả null', () => {
+    expect(latencyStats([3.333, 1, 2])).toEqual({
+      count: 3,
+      min: 1,
+      p50: 2,
+      p95: 3.33,
+      p99: 3.33,
+      max: 3.33,
+      mean: 2.11,
+    });
+    expect(latencyStats([])).toBeNull();
+  });
+
+  it('chỉ tính lệnh có response, tách theo kịch bản', () => {
+    const summary = summarizeLatency([
+      result({ latencyMs: 10, scenario: 'hot' }),
+      result({ latencyMs: 20, scenario: 'cross' }),
+      result({ latencyMs: 9999, httpStatus: null, code: 'TIMEOUT' }),
+    ]);
+    expect(summary.all?.count).toBe(2);
+    expect(summary.all?.max).toBe(20);
+    expect(summary.byScenario.hot?.p50).toBe(10);
+    expect(summary.byScenario.insufficient).toBeNull();
+  });
+});
+
+describe('codeBreakdown', () => {
+  it('số lệnh và tỷ lệ trên tổng số lệnh gửi, mã nhiều nhất trước', () => {
+    expect(
+      codeBreakdown([
+        result({}),
+        result({}),
+        result({}),
+        result({ code: 'INSUFFICIENT_FUNDS', httpStatus: 422 }),
+      ]),
+    ).toEqual({
+      OK: { count: 3, rate: 0.75 },
+      INSUFFICIENT_FUNDS: { count: 1, rate: 0.25 },
+    });
+  });
+});
+
+describe('evaluateChecks', () => {
+  const okInput = (): CheckInput => ({
+    sent: 3,
+    results: [
+      result({}),
+      result({}),
+      result({ code: 'INSUFFICIENT_FUNDS', httpStatus: 422 }),
+    ],
+    expected: { completed: 2, failed: 1 },
+    db: {
+      totalBalance: '0.00',
+      negativeAccounts: 0,
+      completed: 2,
+      failed: 1,
+      processing: 0,
+    },
+    reconciliationStatus: 'ok',
+    deadlocks: { before: 4, after: 4 },
+  });
+  const failedNames = (input: CheckInput) =>
+    evaluateChecks(input)
+      .filter((c) => !c.pass)
+      .map((c) => c.name);
+
+  it('mọi thứ khớp thì 8 kiểm tra đều đạt', () => {
+    const checks = evaluateChecks(okInput());
+    expect(checks).toHaveLength(8);
+    expect(checks.every((c) => c.pass)).toBe(true);
+  });
+
+  it('lệnh lỗi mạng không tới server: completed + failed thiếu so với số lệnh gửi', () => {
+    const input = okInput();
+    input.results[1] = result({
+      code: 'NETWORK_ERROR:ECONNRESET',
+      httpStatus: null,
+    });
+    input.db.completed = 1;
+    expect(failedNames(input)).toEqual([
+      'completed + failed bằng số lệnh gửi',
+      'Kết quả đúng kịch bản (completed/failed)',
+    ]);
+  });
+
+  it('server xử lý xong nhưng client không nhận response: completed lệch số 201', () => {
+    const input = okInput();
+    input.results[1] = result({
+      code: 'NETWORK_ERROR:ECONNRESET',
+      httpStatus: null,
+    });
+    expect(failedNames(input)).toEqual(['completed bằng số response 201']);
+  });
+
+  it('tổng số dư, số dư âm, đối soát, deadlock sai thì báo trượt từng mục', () => {
+    const input = okInput();
+    input.db.totalBalance = '-1.00';
+    input.db.negativeAccounts = 1;
+    input.reconciliationStatus = 'mismatch';
+    input.deadlocks.after = 5;
+    expect(failedNames(input)).toEqual([
+      'Tổng số dư mọi tài khoản bằng 0',
+      'Không có số dư âm (trừ tài khoản quỹ)',
+      'Đối soát trả ok',
+      'Số deadlock trước và sau bằng nhau',
+    ]);
+  });
+});
+
+describe('loadConfig', () => {
+  const env = { JWT_SECRET: 'secret', PORT: '3001' };
+
+  it('mặc định gọi 127.0.0.1:PORT, không qua localhost', () => {
+    expect(loadConfig(env).baseUrl).toBe('http://127.0.0.1:3001');
+  });
+
+  it('LOAD_BASE_URL là localhost thì đổi sang 127.0.0.1, bỏ / ở cuối', () => {
+    expect(
+      loadConfig({ ...env, LOAD_BASE_URL: 'http://localhost:3000/' }).baseUrl,
+    ).toBe('http://127.0.0.1:3000');
+  });
+
+  it('thiếu JWT_SECRET thì báo lỗi', () => {
+    expect(() => loadConfig({})).toThrow('Thiếu JWT_SECRET');
   });
 });

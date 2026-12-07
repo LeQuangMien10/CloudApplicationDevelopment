@@ -11,9 +11,14 @@
  *
  * Script ghi dữ liệu vào DB nên chỉ chạy khi DB và backend ở localhost,
  * trừ khi đặt LOAD_ALLOW_REMOTE=true.
+ *
+ * Kết quả: load-results/<runId>.csv (từng lệnh) và load-results/<runId>.json
+ * (latency, lỗi theo mã, kết quả kiểm tra). Mã thoát: 0 khi mọi kiểm tra đạt,
+ * 2 khi có kiểm tra trượt, 1 khi script lỗi.
  */
 import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { cpus, platform, release, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import bcrypt from 'bcrypt';
@@ -71,11 +76,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LoadConfig {
   if (!jwtSecret) {
     throw new Error('Thiếu JWT_SECRET: phải trùng với JWT_SECRET của backend');
   }
+  // localhost có cả ::1 và 127.0.0.1, Node thử từng địa chỉ trong 250 ms
+  // (autoSelectFamily). Vòng gửi 1.000 lệnh chiếm event loop lâu hơn thế nên
+  // hàng trăm lệnh hỏng ETIMEDOUT ngay ở bước kết nối. Dùng thẳng IPv4.
+  const baseUrl = new URL(
+    env.LOAD_BASE_URL ?? `http://127.0.0.1:${env.PORT ?? 3000}`,
+  );
+  if (baseUrl.hostname === 'localhost') baseUrl.hostname = '127.0.0.1';
   return {
     runId: newRunId(),
-    baseUrl: (
-      env.LOAD_BASE_URL ?? `http://localhost:${env.PORT ?? 3000}`
-    ).replace(/\/+$/, ''),
+    baseUrl: baseUrl.origin + baseUrl.pathname.replace(/\/+$/, ''),
     jwtSecret,
     // Cùng mặc định với buildDataSourceOptions(env, 'app')
     db: {
@@ -193,19 +203,26 @@ export async function createLoadAccounts(
   return accounts;
 }
 
-/** Operator đầu tiên còn hoạt động (seed tạo operator@bank.local). */
-export async function findOperatorToken(
+/**
+ * Token của nhân viên đầu tiên còn hoạt động theo vai trò: operator để nạp tiền,
+ * admin để chạy đối soát (seed tạo operator@bank.local, admin@bank.local).
+ */
+export async function findStaffToken(
   client: pg.Client,
   config: LoadConfig,
+  role: 'operator' | 'admin',
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
-    `SELECT id FROM users WHERE role = 'operator' AND status = 'active'
+    `SELECT id FROM users WHERE role = $1 AND status = 'active'
      ORDER BY created_at LIMIT 1`,
+    [role],
   );
   if (rows.length === 0) {
-    throw new Error('Không có Operator nào trong DB, chạy npm run seed trước');
+    throw new Error(
+      `Không có user ${role} nào trong DB, chạy npm run seed trước`,
+    );
   }
-  return signJwt(config.jwtSecret, { sub: rows[0].id, role: 'operator' });
+  return signJwt(config.jwtSecret, { sub: rows[0].id, role });
 }
 
 export function depositAmountFor(group: AccountGroup): string | null {
@@ -506,28 +523,316 @@ async function writeResultFile(
   return path;
 }
 
+/** Lỗi được lưu thành giao dịch failed, giống FAILED_TRANSFER_CODES của TransactionsService. */
+export const FAILED_TRANSFER_CODES = new Set([
+  'INSUFFICIENT_FUNDS',
+  'SENDER_ACCOUNT_NOT_ACTIVE',
+  'TARGET_ACCOUNT_NOT_ACTIVE',
+]);
+/**
+ * Từ PostgreSQL 15, backend chỉ đẩy thống kê (kể cả deadlocks) khi rảnh, chậm
+ * nhất khoảng 10 giây. Đọc ngay sau khi bắn có thể chưa thấy deadlock vừa xảy ra.
+ */
+const STATS_FLUSH_WAIT_MS = 12_000;
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+export interface LatencyStats {
+  count: number;
+  min: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+  mean: number;
+}
+
+/** Percentile theo nearest-rank: phần tử thứ ceil(p/100 * n) của dãy đã sắp. */
+export function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return Number.NaN;
+  const rank = Math.max(1, Math.ceil((p / 100) * sorted.length));
+  return sorted[rank - 1];
+}
+
+export function latencyStats(values: number[]): LatencyStats | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return {
+    count: sorted.length,
+    min: round2(sorted[0]),
+    p50: round2(percentile(sorted, 50)),
+    p95: round2(percentile(sorted, 95)),
+    p99: round2(percentile(sorted, 99)),
+    max: round2(sorted[sorted.length - 1]),
+    mean: round2(sorted.reduce((sum, v) => sum + v, 0) / sorted.length),
+  };
+}
+
+/** Latency chỉ tính lệnh nhận được response; lệnh lỗi mạng, timeout nằm ở tỷ lệ lỗi. */
+export function summarizeLatency(results: TransferResult[]) {
+  const answered = results.filter((r) => r.httpStatus !== null);
+  const scenarios: TransferScenario[] = ['cross', 'hot', 'insufficient'];
+  return {
+    all: latencyStats(answered.map((r) => r.latencyMs)),
+    byScenario: Object.fromEntries(
+      scenarios.map((s) => [
+        s,
+        latencyStats(
+          answered.filter((r) => r.scenario === s).map((r) => r.latencyMs),
+        ),
+      ]),
+    ),
+  };
+}
+
+/** Số lệnh và tỷ lệ trên tổng số lệnh gửi, theo từng mã (OK cũng có mặt). */
+export function codeBreakdown(results: TransferResult[]) {
+  return Object.fromEntries(
+    Object.entries(countByCode(results))
+      .sort(([, a], [, b]) => b - a)
+      .map(([code, count]) => [
+        code,
+        { count, rate: Math.round((count / results.length) * 10_000) / 10_000 },
+      ]),
+  );
+}
+
+export interface DbState {
+  totalBalance: string;
+  negativeAccounts: number;
+  completed: number;
+  failed: number;
+  processing: number;
+}
+
+export interface CheckInput {
+  sent: number;
+  results: TransferResult[];
+  expected: { completed: number; failed: number };
+  db: DbState;
+  reconciliationStatus: string;
+  deadlocks: { before: number; after: number };
+}
+
+export interface Check {
+  name: string;
+  pass: boolean;
+  expected: string | number;
+  actual: string | number;
+}
+
+export function evaluateChecks(input: CheckInput): Check[] {
+  const { db, expected } = input;
+  const okResponses = input.results.filter((r) => r.code === 'OK').length;
+  const failedResponses = input.results.filter((r) =>
+    FAILED_TRANSFER_CODES.has(r.code),
+  ).length;
+  const check = (
+    name: string,
+    expectedValue: string | number,
+    actual: string | number,
+  ): Check => ({
+    name,
+    pass: expectedValue === actual,
+    expected: expectedValue,
+    actual,
+  });
+
+  return [
+    check('Tổng số dư mọi tài khoản bằng 0', '0.00', db.totalBalance),
+    check('Không có số dư âm (trừ tài khoản quỹ)', 0, db.negativeAccounts),
+    check(
+      'completed + failed bằng số lệnh gửi',
+      input.sent,
+      db.completed + db.failed,
+    ),
+    check('completed bằng số response 201', okResponses, db.completed),
+    check(
+      'failed bằng số response 422 lỗi nghiệp vụ',
+      failedResponses,
+      db.failed,
+    ),
+    check(
+      'Kết quả đúng kịch bản (completed/failed)',
+      `${expected.completed}/${expected.failed}`,
+      `${db.completed}/${db.failed}`,
+    ),
+    check('Đối soát trả ok', 'ok', input.reconciliationStatus),
+    check(
+      'Số deadlock trước và sau bằng nhau',
+      input.deadlocks.before,
+      input.deadlocks.after,
+    ),
+  ];
+}
+
+/** Cột deadlocks của DB đang dùng. Xóa snapshot để không đọc lại số cũ trong cùng phiên. */
+export async function readDeadlocks(client: pg.Client): Promise<number> {
+  await client.query('SELECT pg_stat_clear_snapshot()');
+  const { rows } = await client.query<{ deadlocks: string }>(
+    `SELECT deadlocks::text AS deadlocks FROM pg_stat_database
+     WHERE datname = current_database()`,
+  );
+  return Number(rows[0].deadlocks);
+}
+
+/** Số dư toàn DB và giao dịch chuyển khoản của lần chạy (lệnh nạp tiền cùng nhãn bị loại). */
+export async function readDbState(
+  client: pg.Client,
+  runId: string,
+): Promise<DbState> {
+  const { rows: totals } = await client.query<{
+    total: string;
+    negative: number;
+  }>(
+    `SELECT COALESCE(sum(balance), 0)::numeric(18,2)::text AS total,
+            count(*) FILTER (WHERE NOT is_system AND balance < 0)::int AS negative
+     FROM accounts`,
+  );
+  const { rows: statuses } = await client.query<{
+    status: string;
+    count: number;
+  }>(
+    `SELECT status::text AS status, count(*)::int AS count FROM transactions
+     WHERE type = 'transfer' AND description = $1
+     GROUP BY status`,
+    [`LOADTEST ${runId}`],
+  );
+  const byStatus = (status: string) =>
+    statuses.find((r) => r.status === status)?.count ?? 0;
+  return {
+    totalBalance: totals[0].total,
+    negativeAccounts: totals[0].negative,
+    completed: byStatus('completed'),
+    failed: byStatus('failed'),
+    processing: byStatus('processing'),
+  };
+}
+
+/** Chạy đối soát thủ công qua API (chỉ admin), trả id và status của báo cáo. */
+export async function runReconciliation(
+  config: LoadConfig,
+  adminToken: string,
+): Promise<{ id: string; status: string }> {
+  const res = await fetch(`${config.baseUrl}/api/reconciliation/run`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  if (res.status !== 201) {
+    throw new Error(`Đối soát lỗi HTTP ${res.status}: ${await res.text()}`);
+  }
+  const report = (await res.json()) as { id: string; status: string };
+  return { id: report.id, status: report.status };
+}
+
 async function main() {
   loadEnv({ path: ['.env', '../.env'], quiet: true });
   const config = loadConfig();
   assertLocalTarget(config, process.env.LOAD_ALLOW_REMOTE === 'true');
   await assertBackendUp(config);
+  const startedAt = new Date().toISOString();
 
   const client = new pg.Client(config.db);
   await client.connect();
   try {
     const accounts = await createLoadAccounts(client, config);
-    await depositAll(config, await findOperatorToken(client, config), accounts);
+    await depositAll(
+      config,
+      await findStaffToken(client, config, 'operator'),
+      accounts,
+    );
+    const adminToken = await findStaffToken(client, config, 'admin');
     console.log(
       `[${config.runId}] Đã tạo ${accounts.length} tài khoản và nạp tiền qua ${config.baseUrl}`,
     );
 
     const plan = buildTransferPlan(accounts);
+    const deadlocksBefore = await readDeadlocks(client);
     const { results, durationMs } = await fireTransfers(config, plan);
     const csvPath = await writeResultFile(config.runId, 'csv', toCsv(results));
     console.log(
-      `[${config.runId}] Đã gửi ${results.length} lệnh trong ${durationMs.toFixed(0)} ms, ` +
-        `theo mã: ${JSON.stringify(countByCode(results))}. Kết quả từng lệnh: ${csvPath}`,
+      `[${config.runId}] Đã gửi ${results.length} lệnh trong ${durationMs.toFixed(0)} ms. ` +
+        `Chờ ${STATS_FLUSH_WAIT_MS / 1000} giây cho PostgreSQL ghi thống kê rồi kiểm tra`,
     );
+
+    await new Promise((done) => setTimeout(done, STATS_FLUSH_WAIT_MS));
+    const deadlocksAfter = await readDeadlocks(client);
+    const db = await readDbState(client, config.runId);
+    const reconciliation = await runReconciliation(config, adminToken);
+    const expected = expectedOutcome(accounts);
+    const checks = evaluateChecks({
+      sent: plan.length,
+      results,
+      expected,
+      db,
+      reconciliationStatus: reconciliation.status,
+      deadlocks: { before: deadlocksBefore, after: deadlocksAfter },
+    });
+    const pass = checks.every((c) => c.pass);
+
+    const summary = {
+      runId: config.runId,
+      startedAt,
+      pass,
+      // Ghi chú tự do về môi trường, ví dụ "backend docker, worker bật"
+      note: process.env.LOAD_NOTE ?? null,
+      environment: {
+        baseUrl: config.baseUrl,
+        dbHost: config.db.host,
+        node: process.version,
+        os: `${platform()} ${release()}`,
+        cpu: `${cpus().length} x ${cpus()[0]?.model.trim() ?? 'unknown'}`,
+        memoryGb: round2(totalmem() / 1024 ** 3),
+      },
+      scenario: {
+        transfers: plan.length,
+        senders: SENDER_COUNT,
+        lowBalanceSenders: LOW_BALANCE_SENDER_COUNT,
+        transfersPerSender: TRANSFERS_PER_SENDER,
+        byScenario: Object.fromEntries(
+          (['cross', 'hot', 'insufficient'] as const).map((s) => [
+            s,
+            plan.filter((t) => t.scenario === s).length,
+          ]),
+        ),
+        expected,
+      },
+      durationMs: round2(durationMs),
+      throughputPerSec: round2(results.length / (durationMs / 1000)),
+      dispatchSpreadMs: round2(
+        Math.max(...results.map((r) => r.startOffsetMs)),
+      ),
+      latencyMs: {
+        method: 'nearest-rank, chỉ tính lệnh nhận được response',
+        ...summarizeLatency(results),
+      },
+      codes: codeBreakdown(results),
+      db,
+      reconciliation,
+      deadlocks: { before: deadlocksBefore, after: deadlocksAfter },
+      checks,
+      csv: csvPath,
+    };
+    const jsonPath = await writeResultFile(
+      config.runId,
+      'json',
+      JSON.stringify(summary, null, 2) + '\n',
+    );
+
+    const all = summary.latencyMs.all;
+    console.log(
+      `[${config.runId}] Latency p50 ${all?.p50} ms, p95 ${all?.p95} ms, p99 ${all?.p99} ms. ` +
+        `Theo mã: ${JSON.stringify(countByCode(results))}`,
+    );
+    for (const c of checks) {
+      console.log(
+        `  ${c.pass ? 'ĐẠT ' : 'TRƯỢT'} ${c.name}: mong đợi ${c.expected}, thực tế ${c.actual}`,
+      );
+    }
+    console.log(
+      `[${config.runId}] ${pass ? 'ĐẠT' : 'TRƯỢT'}. Kết quả: ${jsonPath}, ${csvPath}`,
+    );
+    process.exitCode = pass ? 0 : 2;
   } finally {
     await client.end();
   }
