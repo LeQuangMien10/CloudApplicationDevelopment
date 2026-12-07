@@ -45,9 +45,8 @@ describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
 
   function post(path: string, token?: string, body?: Record<string, unknown>) {
     const req = request(app.getHttpServer()).post(path);
-    return token
-      ? req.set('Authorization', `Bearer ${token}`)
-      : req.send(body ?? {});
+    if (token) req.set('Authorization', `Bearer ${token}`);
+    return req.send(body ?? {});
   }
 
   it('POST /reconciliation/run: customer và operator 403 (auditor/admin đã phủ ở reconciliation.e2e)', async () => {
