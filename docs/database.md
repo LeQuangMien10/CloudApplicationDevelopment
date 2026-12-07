@@ -91,7 +91,12 @@ erDiagram
   - **Quyền:** `banking_app` có `SELECT`, `INSERT`, và `UPDATE` **chỉ trên** `status`, `reviewed_by`, `reviewed_at`, `note`. Lộ credential của app cũng không sửa được luật, điểm hay giao dịch của một cảnh báo. Không có `DELETE`.
   - **Điểm:** `LARGE_AMOUNT` 60, `HIGH_VELOCITY` 50, `NEW_PAYEE_LARGE` 70, `DRAIN_ACCOUNT` 80, `ML_ANOMALY` = `round(score × 100)` của dịch vụ. Ngưỡng đọc từ các biến `FRAUD_*` trong `.env.example`.
   - **Không tìm thấy chuyển khoản `completed`** theo `transactionId` của sự kiện thì handler ném lỗi: worker thử lại rồi đánh dấu `failed`, giữ `last_error` để kiểm tra.
-  - **Dịch vụ chấm điểm:** `SCORING_URL` để trống thì chỉ dùng luật, worker cảnh báo một lần lúc khởi động. Phần gọi HTTP, timeout và bộ ngắt mạch làm ở bước 5 của ai.md mục 12. `FraudScorer` không bao giờ ném lỗi: dịch vụ lỗi thì trả null, handler chỉ dùng luật.
+  - **Dịch vụ chấm điểm:** `FraudScorer` không bao giờ ném lỗi: dịch vụ lỗi thì trả null, handler chỉ dùng luật, sự kiện vẫn `done` và không được model chấm lại.
+    - `SCORING_URL` để trống thì không gọi dịch vụ, worker cảnh báo một lần lúc khởi động. URL sai thì worker không khởi động.
+    - Có giá trị thì `HttpFraudScorer` gọi `POST <SCORING_URL>/score` với đúng 12 đặc trưng, timeout 300 ms, không thử lại.
+    - Lỗi mạng, timeout, mã khác 2xx và response sai định dạng tính là dịch vụ lỗi, ghi log `scoring_unavailable`. `422` là lỗi phía worker (đặc trưng tính sai): ghi log `error`, không tính là dịch vụ lỗi.
+    - Bộ ngắt mạch: lỗi liên tiếp 5 lần thì ngừng gọi 30 giây, mỗi lần mở chỉ một dòng log. Hết 30 giây thử một lần, thành công thì đóng. Trạng thái nằm trong bộ nhớ của worker.
+    - Mỗi lần chấm thành công ghi log `transactionId`, `modelVersion`, `score`, latency.
   - **Xử lý cảnh báo (API operator):** `PATCH /api/operator/fraud-flags/:id` khóa dòng bằng `SELECT ... FOR UPDATE`, chỉ chuyển `open` sang `confirmed` hoặc `dismissed` (đã xử lý thì `409`), rồi `UPDATE` đúng 4 cột được cấp quyền, **không dùng `save()`** vì `banking_app` không có quyền `UPDATE` các cột khác. Audit log `fraud_flag_reviewed` ghi trong cùng transaction. Xem [api.md](api.md).
   - **Dọn dữ liệu test:** `fraud_flags` có khóa ngoại tới `transactions`. Test nào để worker chấm luật trên giao dịch của mình thì phải xóa `fraud_flags` (bằng owner) trước khi xóa giao dịch. E2e đặc trưng và handler dựng dữ liệu trong transaction rồi rollback nên không phải dọn; e2e API tạo giao dịch `failed` và cảnh báo bằng owner rồi xóa sau khi chạy.
 

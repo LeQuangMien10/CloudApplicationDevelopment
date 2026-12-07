@@ -11,6 +11,7 @@ Spec ở [docs/phase2/ai.md](../docs/phase2/ai.md). Thư mục này có phần c
 | 2 | Đặc trưng offline, kiểm tra khớp với SQL | Xong `features.py` và fixture. Kiểm tra khớp chạy tự động trong e2e của backend, xem bên dưới |
 | 3 | Huấn luyện, chọn ngưỡng | Code xong (`train.py --features`). Chờ dữ liệu bước 1 để chạy |
 | 4 | Dịch vụ chấm điểm, Dockerfile, job CI | Xong, đang chạy với **model tạm** |
+| 5 | Worker gọi dịch vụ, bộ ngắt mạch, ghi `ML_ANOMALY` | Xong: `HttpFraudScorer` trong `backend/src/fraud/fraud-scorer.ts`, e2e `backend/test/fraud-scoring.e2e-spec.ts` |
 | 7, 8 | Đánh giá, ADR 008 | Chờ bước 3. `rules.py` cho cấu hình A đã có |
 
 **Model tạm** (`modelVersion = "if-dev"`): huấn luyện trên đặc trưng tổng hợp ngẫu nhiên, không có nhãn, ngưỡng đặt để 0,5% dòng huấn luyện bị gắn cờ. Chỉ để dựng và kiểm thử dịch vụ, worker và docker compose. Kết quả chấm của model này không có ý nghĩa. Khi có `data/generate.py`, Dockerfile đổi sang huấn luyện trên dữ liệu giả lập.
