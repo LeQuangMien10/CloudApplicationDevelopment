@@ -8,16 +8,16 @@
 | F4 | Lưu giao dịch thất bại | TV3 | 7 | Xong (#12) |
 | | API tra cứu tài khoản cho Operator | TV2 | 8 | Issue #11 |
 | | Nạp tiền mô phỏng | Cần chốt | 8 | Chưa làm |
-| | Job quét giao dịch treo | TV1 | 8 | Đang review, cùng PR với F7. Chạy mỗi 5 phút bằng worker (F5) hoặc cron, chưa gắn lịch |
-| F5 | Outbox và worker | TV3 | 8 | Đang làm: bảng outbox và ghi sự kiện xong (#14), worker chưa làm |
-| F6 | Luật phát hiện bất thường | TV3 | 8 | Chưa làm |
-| F7 | Đối soát | TV1 | 8 | Đang review. Chạy định kỳ bằng worker (F5) hoặc cron, chưa gắn lịch |
+| | Job quét giao dịch treo | TV1 | 8 | Xong (#15). Worker chạy mỗi 5 phút (#26) |
+| F5 | Outbox và worker | TV3 | 8 | Xong: bảng outbox và ghi sự kiện (#14), worker (#23). Còn service worker trong docker compose (TV5 hỗ trợ) |
+| F6 | Luật phát hiện bất thường | TV3 | 8 | Bảng `fraud_flags`, 4 luật và handler trong worker xong (#29). API cho Operator xong (#33). Gọi dịch vụ chấm điểm, bộ ngắt mạch, ghi `ML_ANOMALY` đang review (`feat/fraud-scoring-client`) |
+| F7 | Đối soát | TV1 | 8 | Xong (#15). Worker chạy mỗi ngày, chạy bù khi khởi động (#26) |
 | F8 | Màn hình Operator, Auditor | TV4 | 8 | Chưa làm |
 | F9 | Rate limit, khóa đăng nhập | TV2 | 9 | Chưa làm |
 | F10 | Threat model | TV2, TV5 | 9 | Chưa làm |
 | | Test 1.000 lệnh đồng thời | TV3 | 10 | Chưa làm |
 | | Phân tích kết quả load test | TV1 | 10 | Chưa làm |
-| | Dữ liệu giả lập cho AI | TV3 | 11 | Chưa làm |
-| | Isolation Forest, dịch vụ chấm điểm | TV1, TV3 | 11 | Chưa làm |
+| | Dữ liệu giả lập cho AI | TV3 | 11 | Xong: `ai/data/generate.py` (#36), nạp CSV vào DB và e2e so khớp Python với SQL (#37) |
+| | Isolation Forest, dịch vụ chấm điểm | TV1, TV3 | 11 | Đang làm (`feat/ai-scoring-service`): đặc trưng offline khớp SQL của F6, dịch vụ `/score` chạy với model tạm, image và job CI. Chờ dữ liệu giả lập để huấn luyện model thật. Xem [ai/README.md](../../ai/README.md) |
 | | Đánh giá AI, ADR 008 | TV1 | 11 | Chưa làm |
 | | Hạn mức theo ngày (làm thêm) | Cần chốt | 12 | Nếu dư thời gian |

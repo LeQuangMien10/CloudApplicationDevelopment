@@ -1,6 +1,8 @@
 # Sequence diagram: Đăng nhập
 
 > Phụ trách: TV2 Châu Anh. Luồng `POST /api/auth/login` và cách token được dùng ở các request sau.
+>
+> Sơ đồ này vẽ luồng cơ bản. Luồng đầy đủ từ F9 và F12, gồm rate limit theo IP và khóa đăng nhập theo tài khoản, xem [phase3/design.md](phase3/design.md).
 
 ```mermaid
 sequenceDiagram
@@ -13,20 +15,20 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant JS as JwtService (JWT_SECRET)
 
-    C->>+V: POST /api/auth/login { email, password }
-    V->>V: Kiểm tra RegisterDto/LoginDto<br/>(IsEmail, MinLength...)
+    C->>+V: POST /api/auth/login { identifier, password }
+    V->>V: Kiểm tra RegisterDto/LoginDto<br/>(IsString, MinLength...)
     alt dữ liệu sai định dạng
         V-->>C: 400 { code: "VALIDATION_ERROR", requestId }
     end
     V->>+AC: login(dto)
     AC->>+AS: login(dto)
-    AS->>+US: findByEmailWithPassword(email)
+    AS->>+US: findByIdentifierWithPassword(identifier)
     US->>+DB: SELECT * bao gồm password_hash
     DB-->>-US: user | null
     US-->>-AS: user | null
 
     alt user null HOẶC bcrypt.compare() sai
-        Note over AS: Cùng một thông báo<br/>-> không dò được email tồn tại
+        Note over AS: Cùng một thông báo<br/>-> không dò được tài khoản tồn tại
         AS-->>C: 401 { code: "INVALID_CREDENTIALS" }
     else user.status !== 'active'
         Note over AS: Chỉ ai đúng mật khẩu mới thấy bị khóa

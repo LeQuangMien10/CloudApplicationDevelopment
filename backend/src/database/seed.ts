@@ -27,18 +27,21 @@ const CUSTOMERS = [
   {
     fullName: 'Nguyễn Văn An',
     email: 'an@example.com',
+    phone: '84901234567',
     accountNumber: '100000000001',
     deposit: '10000000.00',
   },
   {
     fullName: 'Trần Thị Bình',
     email: 'binh@example.com',
+    phone: '84901234568',
     accountNumber: '100000000002',
     deposit: '5000000.00',
   },
   {
     fullName: 'Lê Văn Chi',
     email: 'chi@example.com',
+    phone: '84901234569',
     accountNumber: '100000000003',
     deposit: '0.00',
   },
@@ -155,6 +158,7 @@ async function main() {
           m.create(User, {
             fullName: c.fullName,
             email: c.email,
+            phone: c.phone,
             passwordHash: customerHash,
           }),
         );
@@ -185,7 +189,7 @@ async function main() {
     console.log(`  admin    ${ADMIN.email} / ${ADMIN.password}`);
     for (const c of CUSTOMERS)
       console.log(
-        `  customer ${c.email} / ${CUSTOMER_PASSWORD}  STK ${c.accountNumber}  số dư ${c.deposit}`,
+        `  customer ${c.email} / ${CUSTOMER_PASSWORD}  SĐT ${c.phone}  STK ${c.accountNumber}  số dư ${c.deposit}`,
       );
     for (const s of STAFF)
       console.log(`  ${s.role}    ${s.email} / ${STAFF_PASSWORD}`);
