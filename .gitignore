@@ -27,3 +27,6 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Kết quả thô của test chuyển tiền đồng thời (gửi riêng, không commit)
+load-results/
