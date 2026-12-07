@@ -15,5 +15,5 @@ Phụ trách: TV5, TV1 hỗ trợ load test và chi phí.
 | Backup DB, diễn tập khôi phục | 9 | Chưa làm |
 | Terraform | 9 | Chưa làm |
 | Dashboard, SLO | 10 | Chưa làm |
-| Load test, kịch bản kill container | 10 | Chưa làm |
+| Load test, kịch bản kill container | 10 | Load test k6 đo ở local xong, còn chạy trên EC2 ([ket-qua-load-test.md](../phase2/ket-qua-load-test.md)). Kill container chưa làm |
 | Mô hình chi phí | 12 | Chưa làm |

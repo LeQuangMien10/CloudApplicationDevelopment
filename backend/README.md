@@ -10,6 +10,7 @@ NestJS 12 (ES module), TypeORM 1.x, PostgreSQL 16, test bằng Vitest, lint bằ
 | `npm test` | Unit test (`src/**/*.spec.ts`, `test/load/*.spec.ts`) |
 | `npm run test:e2e` | E2E test (`test/`), cần database đang chạy |
 | `npm run load:concurrent` | Bắn 1.000 lệnh chuyển khoản cùng lúc rồi kiểm tra nhất quán, xem [mục dưới](#test-chuyển-tiền-đồng-thời) |
+| `npm run load:k6:prepare` | Tạo tài khoản và token cho load test k6, xem [mục dưới](#load-test-tải-đều-bằng-k6) |
 | `npm run lint` / `npm run format` | Kiểm tra / định dạng code |
 | `npm run migration:run` | Chạy migration chưa chạy |
 | `npm run migration:revert` | Hoàn tác migration gần nhất |
@@ -31,7 +32,7 @@ src/
   accounts/      tài khoản, số dư, sinh số tài khoản         (TV3)
   transactions/  chuyển khoản, lịch sử, sổ cái, idempotency  (TV3)
 test/            e2e test
-  load/          test chuyển tiền đồng thời, chạy bằng node, không thuộc e2e
+  load/          test chuyển tiền đồng thời và load test k6, chạy bằng node, không thuộc e2e
 ```
 
 API nào chưa làm đang trả `501 NOT_IMPLEMENTED`. Tìm `TODO(TV2)`, `TODO(TV3)` để thấy việc cần làm.
@@ -89,6 +90,39 @@ Lỗi mạng ghi dạng `NETWORK_ERROR:<mã gốc>`. Lệch kiểm tra 3 mà 4, 
 Mã thoát: 0 khi mọi kiểm tra đạt, 2 khi có kiểm tra trượt, 1 khi script lỗi.
 
 Kết quả 5 lần chạy và các phát hiện: [docs/phase2/ket-qua-chuyen-tien-dong-thoi.md](../docs/phase2/ket-qua-chuyen-tien-dong-thoi.md).
+
+## Load test tải đều bằng k6
+
+Việc "Load test with latency / error metrics" (SRS mục hiệu năng). Khác test chuyển tiền đồng thời ở trên: k6 gửi đều một số request mỗi giây trong vài phút, đo latency và tỷ lệ lỗi ở từng mức tải. Mục tiêu SRS: chuyển tiền p95 dưới 300 ms, đọc dưới 200 ms, ở 60 request/giây.
+
+- `test/load/k6-prepare.ts`: tạo 42 tài khoản, mỗi tài khoản 100 triệu, ghi token ra `load-results/k6-users-<runId>.json`. Cùng cách làm và cùng giới hạn localhost với `concurrent-transfers.ts`.
+- `test/load/k6/steady.js`: tải mở `constant-arrival-rate`, 30% chuyển tiền, 40% `GET /accounts/me`, 30% `GET /transactions`. Ngưỡng SRS khai báo trong `thresholds`, k6 báo ĐẠT hoặc TRƯỢT.
+
+**Chạy** (k6 trong Docker, không cần cài):
+
+```bash
+# Backend phải nới rate limit chuyển tiền: 42 user gánh tải của rất nhiều người dùng thật
+RATE_LIMIT_TRANSFER_PER_MIN=100000 node dist/main.js     # terminal khác
+npm run load:k6:prepare
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/work" -w /work grafana/k6 run --quiet \
+  -e USERS_FILE=/work/load-results/k6-users-<runId>.json \
+  -e BASE_URL=http://host.docker.internal:3000 \
+  -e RATE=60 -e DURATION=2m \
+  -e SUMMARY_FILE=/work/load-results/k6-r060.json \
+  test/load/k6/steady.js
+```
+
+Trên Linux, macOS thay `$(pwd -W)` bằng `$(pwd)`, bỏ `MSYS_NO_PATHCONV=1`, và thêm `--add-host=host.docker.internal:host-gateway`.
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `RATE` | `60` | Request mỗi giây. SRS đo ở 12, 60, 120 |
+| `DURATION` | `2m` | Thời gian chạy |
+| `HOT` | | `1` để mọi lệnh chuyển dồn vào một tài khoản |
+| `TRANSFER_SHARE` | `0.3` | Tỷ lệ request chuyển tiền |
+| `SUMMARY_FILE` | `load-results/k6-summary.json` | File kết quả: p50, p95, p99 theo loại request, tỷ lệ lỗi, throughput, kết quả ngưỡng |
+
+Token tự ký sống 30 phút, quá thì chạy lại `npm run load:k6:prepare`. Kết quả đo và phân tích: [docs/phase2/ket-qua-load-test.md](../docs/phase2/ket-qua-load-test.md).
 
 ## Quy ước code
 

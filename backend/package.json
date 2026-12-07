@@ -32,7 +32,8 @@
     "db:maintenance": "npm run build && node dist/database/maintenance.js",
     "reconcile": "npm run build && node dist/reconciliation/run-reconciliation.js",
     "resolve-stuck": "npm run build && node dist/reconciliation/resolve-stuck-transactions.js",
-    "load:concurrent": "node test/load/concurrent-transfers.ts"
+    "load:concurrent": "node test/load/concurrent-transfers.ts",
+    "load:k6:prepare": "node test/load/k6-prepare.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
