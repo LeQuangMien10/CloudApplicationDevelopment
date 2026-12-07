@@ -9,16 +9,19 @@ Phụ trách: **TV5 Hiếu**.
 | Health check | `backend/src/health/health.controller.ts` | `GET /api/health` trả `{ status: 'ok', db: 'up' }`, DB lỗi thì trả 503 `DB_UNAVAILABLE` |
 | Image backend | `backend/Dockerfile` | Multi-stage, `node:22-slim`. Khi container khởi động sẽ chạy migration, tạo DB user cho app (`create-app-user.js`) rồi mới start app |
 | Image frontend | `frontend/Dockerfile`, `frontend/nginx.conf` | Build bằng Vite, phục vụ bằng nginx. nginx chuyển `/api/` sang `backend:3000`, nên frontend gọi API cùng địa chỉ, không cần CORS và không phải build lại khi IP server đổi |
-| Chạy local | `docker-compose.yml` | Service `db`, `backend`, `frontend`, `caddy`. Backend chờ DB healthy rồi mới chạy |
+| Chạy local | `docker-compose.yml` | Service `db`, `backend`, `worker`, `scoring`, `frontend`, `caddy`. Backend chờ DB healthy rồi mới chạy |
+| Worker | service `worker` | Cùng image với backend, chạy `node dist/worker.js`: xử lý outbox (F5), luật gian lận (F6), đối soát mỗi ngày và quét giao dịch treo (F7). Chờ backend healthy (migration xong, đã có `bank_app`) rồi mới chạy. Không mở cổng, tắt healthcheck HTTP của image |
+| Chấm điểm AI | service `scoring` | Build từ `./ai` (FastAPI, Isolation Forest, model train lúc build), healthcheck có sẵn trong image. Không mở cổng, kể cả `127.0.0.1`: chỉ worker gọi `http://scoring:8000`. Worker cố ý không chờ `scoring` healthy, nên `docker compose stop scoring` thì worker vẫn chạy và gắn cờ bằng luật. RAM khoảng 100 MB |
 | HTTPS | `infra/Caddyfile`, service `caddy` | Caddy đứng trước nginx, tự xin và gia hạn chứng chỉ Let's Encrypt cho `DOMAIN`, tự chuyển HTTP sang HTTPS. Chỉ Caddy mở cổng ra ngoài (80, 443), các service khác chỉ nghe ở `127.0.0.1` |
 | CI | `.github/workflows/ci.yml` | Mỗi PR vào `main`: backend (lint, unit test, build, migration, e2e có Postgres), frontend (lint, build), build image Docker cả hai |
 
 ## Chạy bằng Docker
 
 ```bash
-docker compose up -d --build                              # build và chạy db + backend + frontend
+docker compose up -d --build                              # build và chạy db + backend + worker + scoring + frontend + caddy
 docker compose exec backend node dist/database/seed.js    # seed, chỉ chạy lần đầu
 docker compose logs -f backend                            # xem log
+docker compose logs -f worker                             # xem worker xử lý sự kiện, đối soát
 docker compose down                                       # tắt (giữ dữ liệu)
 docker compose down -v                                    # tắt và xóa dữ liệu DB
 ```

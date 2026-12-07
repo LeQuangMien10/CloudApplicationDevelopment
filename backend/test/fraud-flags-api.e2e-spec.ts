@@ -183,16 +183,164 @@ describe('API cảnh báo bất thường cho operator (F6, e2e)', () => {
       expect(second.body.items[0].id).toBe(flagIds[2]);
     });
 
+    it('15. sort=score: điểm cao trước, cùng điểm thì mới nhất trước, lọc status vẫn đúng', async () => {
+      type Item = {
+        id: string;
+        score: number;
+        createdAt: string;
+        status: string;
+      };
+      const items: Item[] = [];
+      for (let page = 1; ; page++) {
+        const res = await list(
+          tokens.operator,
+          `?sort=score&limit=100&page=${page}`,
+        ).expect(200);
+        items.push(...(res.body.items as Item[]));
+        if (items.length >= res.body.total) break;
+      }
+      for (let i = 1; i < items.length; i++) {
+        const [prev, cur] = [items[i - 1], items[i]];
+        expect(prev.score).toBeGreaterThanOrEqual(cur.score);
+        if (prev.score === cur.score) {
+          expect(Date.parse(prev.createdAt)).toBeGreaterThanOrEqual(
+            Date.parse(cur.createdAt),
+          );
+        }
+      }
+      // 3 cảnh báo của file này: DRAIN 80, LARGE 60, HIGH 50
+      const ours = items.filter((f) => flagIds.includes(f.id)).map((f) => f.id);
+      expect(ours).toEqual([flagIds[2], flagIds[0], flagIds[1]]);
+
+      const open = await list(
+        tokens.operator,
+        '?sort=score&status=open&limit=100',
+      ).expect(200);
+      expect(open.body.items.every((f: Item) => f.status === 'open')).toBe(
+        true,
+      );
+    });
+
     it.each([
       '?status=closed',
       '?page=0',
       '?limit=0',
       '?limit=101',
       '?page=abc',
+      '?sort=oldest',
     ])('6. tham số sai (%s) thì 400 VALIDATION_ERROR', async (query) => {
       const res = await list(tokens.operator, query).expect(400);
       expect(res.body.code).toBe('VALIDATION_ERROR');
     });
+  });
+
+  describe('GET /api/operator/fraud-flags/stats', () => {
+    const stats = (token: string, query = '') =>
+      api()
+        .get(`/api/operator/fraud-flags/stats${query}`)
+        .set('Authorization', `Bearer ${token}`);
+
+    it('16. không có token thì 401, customer thì 403; operator, auditor, admin xem được', async () => {
+      await api().get('/api/operator/fraud-flags/stats').expect(401);
+      const res = await stats(tokens.customer).expect(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+      for (const role of ['operator', 'auditor', 'admin']) {
+        await stats(tokens[role]).expect(200);
+      }
+    });
+
+    it('17. đủ 5 luật theo thứ tự cố định, overall bằng tổng, precision = confirmed / đã xử lý', async () => {
+      const res = await stats(tokens.auditor).expect(200);
+      expect(res.body.days).toBe(30);
+      expect(
+        res.body.rules.map((r: { ruleCode: string }) => r.ruleCode),
+      ).toEqual([
+        'LARGE_AMOUNT',
+        'HIGH_VELOCITY',
+        'NEW_PAYEE_LARGE',
+        'DRAIN_ACCOUNT',
+        'ML_ANOMALY',
+      ]);
+      type Counts = {
+        total: number;
+        open: number;
+        confirmed: number;
+        dismissed: number;
+        precision: number | null;
+      };
+      const rules = res.body.rules as Counts[];
+      for (const key of ['total', 'open', 'confirmed', 'dismissed'] as const) {
+        expect(res.body.overall[key]).toBe(
+          rules.reduce((sum, r) => sum + r[key], 0),
+        );
+      }
+      for (const r of [...rules, res.body.overall as Counts]) {
+        expect(r.total).toBe(r.open + r.confirmed + r.dismissed);
+        const reviewed = r.confirmed + r.dismissed;
+        expect(r.precision).toBe(reviewed ? r.confirmed / reviewed : null);
+      }
+    });
+
+    it('18. đếm đúng theo luật và trạng thái, cảnh báo cũ hơn số ngày thì không tính', async () => {
+      type Rule = {
+        ruleCode: string;
+        total: number;
+        confirmed: number;
+        dismissed: number;
+      };
+      const rule = (body: { rules: Rule[] }, code: string) =>
+        body.rules.find((r) => r.ruleCode === code)!;
+      const before = (await stats(tokens.operator).expect(200)).body;
+      const beforeWide = (await stats(tokens.operator, '?days=60').expect(200))
+        .body;
+
+      // ML_ANOMALY: 1 confirmed, 1 dismissed hôm nay. NEW_PAYEE_LARGE: 1 open cách đây 40 ngày
+      await owner.query(
+        `INSERT INTO fraud_flags (transaction_id, rule_code, score, status, reviewed_by, reviewed_at, note, created_at)
+         VALUES ($1, 'ML_ANOMALY', 91, 'confirmed', $3, now(), NULL, now()),
+                ($2, 'ML_ANOMALY', 77, 'dismissed', $3, now(), 'Khách quen', now()),
+                ($2, 'NEW_PAYEE_LARGE', 70, 'open', NULL, NULL, NULL, now() - interval '40 days')`,
+        [transactionIds[0], transactionIds[1], operator.id],
+      );
+      try {
+        const after = (await stats(tokens.operator).expect(200)).body;
+        const ml = rule(before, 'ML_ANOMALY');
+        expect(rule(after, 'ML_ANOMALY')).toMatchObject({
+          total: ml.total + 2,
+          confirmed: ml.confirmed + 1,
+          dismissed: ml.dismissed + 1,
+        });
+        expect(after.overall.total).toBe(before.overall.total + 2);
+
+        // 40 ngày trước: ngoài khung 30 ngày mặc định, trong khung 60 ngày
+        expect(rule(after, 'NEW_PAYEE_LARGE')).toEqual(
+          rule(before, 'NEW_PAYEE_LARGE'),
+        );
+        const afterWide = (await stats(tokens.operator, '?days=60').expect(200))
+          .body;
+        expect(afterWide.days).toBe(60);
+        expect(rule(afterWide, 'NEW_PAYEE_LARGE').total).toBe(
+          rule(beforeWide, 'NEW_PAYEE_LARGE').total + 1,
+        );
+        expect(Date.parse(afterWide.since)).toBeLessThan(
+          Date.parse(after.since),
+        );
+      } finally {
+        await owner.query(
+          `DELETE FROM fraud_flags WHERE transaction_id = ANY($1::uuid[])
+           AND rule_code IN ('ML_ANOMALY', 'NEW_PAYEE_LARGE')`,
+          [transactionIds],
+        );
+      }
+    });
+
+    it.each(['?days=0', '?days=366', '?days=abc'])(
+      '19. tham số sai (%s) thì 400 VALIDATION_ERROR',
+      async (query) => {
+        const res = await stats(tokens.operator, query).expect(400);
+        expect(res.body.code).toBe('VALIDATION_ERROR');
+      },
+    );
   });
 
   describe('PATCH /api/operator/fraud-flags/:id', () => {
