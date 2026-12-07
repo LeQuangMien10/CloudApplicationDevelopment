@@ -88,6 +88,8 @@ Lỗi mạng ghi dạng `NETWORK_ERROR:<mã gốc>`. Lệch kiểm tra 3 mà 4, 
 
 Mã thoát: 0 khi mọi kiểm tra đạt, 2 khi có kiểm tra trượt, 1 khi script lỗi.
 
+Kết quả 5 lần chạy và các phát hiện: [docs/phase2/ket-qua-chuyen-tien-dong-thoi.md](../docs/phase2/ket-qua-chuyen-tien-dong-thoi.md).
+
 ## Quy ước code
 
 - **Lỗi:** mọi lỗi trả về `{ code, message, requestId, details? }`. Lỗi nghiệp vụ dùng
