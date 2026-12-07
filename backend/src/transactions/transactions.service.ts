@@ -334,6 +334,21 @@ export class TransactionsService {
           HttpStatus.NOT_FOUND,
         );
 
+      // Tài khoản quỹ chỉ dùng cho nạp tiền (operator deposit). Trả giống như không tồn tại
+      // để khớp API tra cứu; ném trước khi gán parties nên không lưu giao dịch failed
+      if (fromAccount.isSystem)
+        throw new AppException(
+          'SENDER_ACCOUNT_NOT_FOUND',
+          'Không tìm thấy tài khoản người gửi',
+          HttpStatus.NOT_FOUND,
+        );
+      if (toAccount.isSystem)
+        throw new AppException(
+          'TARGET_ACCOUNT_NOT_FOUND',
+          'Không tìm thấy tài khoản người nhận',
+          HttpStatus.NOT_FOUND,
+        );
+
       parties = {
         fromAccountId: fromAccount.id,
         toAccountId: toAccount.id,
