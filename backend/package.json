@@ -31,7 +31,8 @@
     "db:app-user": "npm run build && node dist/database/create-app-user.js",
     "db:maintenance": "npm run build && node dist/database/maintenance.js",
     "reconcile": "npm run build && node dist/reconciliation/run-reconciliation.js",
-    "resolve-stuck": "npm run build && node dist/reconciliation/resolve-stuck-transactions.js"
+    "resolve-stuck": "npm run build && node dist/reconciliation/resolve-stuck-transactions.js",
+    "load:concurrent": "node test/load/concurrent-transfers.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
