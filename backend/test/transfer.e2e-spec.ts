@@ -402,6 +402,65 @@ describe('POST /api/transactions/transfer (DB thật)', () => {
     expect(response.body.code).toBe('SAME_ACCOUNT');
   });
 
+  // 6b. Tài khoản quỹ chỉ dùng cho nạp tiền (issue #38)
+  it('6b. từ chối chuyển vào tài khoản quỹ: 404 như số tài khoản không tồn tại, không đổi số dư, không ghi giao dịch', async () => {
+    const fund = await dataSource
+      .getRepository(Account)
+      .findOneByOrFail({ accountNumber: '000000000000', isSystem: true });
+    const ledgerCount = () =>
+      dataSource.getRepository(LedgerEntry).countBy({ accountId: fund.id });
+    const fundLedgerBefore = await ledgerCount();
+    const send = (idempotencyKey: string, toAccountNumber: string) =>
+      request(app.getHttpServer())
+        .post(transferPath)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .set('Idempotency-Key', idempotencyKey)
+        .send({ ...transferBody(), toAccountNumber });
+
+    try {
+      const idempotencyKey = key();
+      const response = await send(idempotencyKey, fund.accountNumber).expect(
+        404,
+      );
+      const notFound = await send(key(), '999999999999').expect(404);
+
+      // Cùng code và message với số không tồn tại, không lộ là quỹ có thật
+      expect(response.body.code).toBe('TARGET_ACCOUNT_NOT_FOUND');
+      expect(response.body.message).toBe(notFound.body.message);
+
+      const accounts = dataSource.getRepository(Account);
+      await expect(
+        accounts.findOneByOrFail({ id: sender.id }),
+      ).resolves.toMatchObject({ balance: senderBalance });
+      await expect(
+        accounts.findOneByOrFail({ id: fund.id }),
+      ).resolves.toMatchObject({ balance: fund.balance });
+      await expect(ledgerCount()).resolves.toBe(fundLedgerBefore);
+      // Không lưu cả giao dịch failed
+      await expect(
+        dataSource.getRepository(Transaction).countBy({
+          fromAccountId: sender.id,
+          toAccountId: fund.id,
+        }),
+      ).resolves.toBe(0);
+
+      // Key không được giữ lại: gửi lại cùng key vẫn bị chặn, không phải replay
+      await expect(
+        dataSource
+          .getRepository(IdempotencyKey)
+          .countBy({ userId: senderUserId, key: idempotencyKey }),
+      ).resolves.toBe(0);
+      const retry = await send(idempotencyKey, fund.accountNumber).expect(404);
+      expect(retry.body.code).toBe('TARGET_ACCOUNT_NOT_FOUND');
+    } finally {
+      // Nếu lỗi tái diễn và tiền vào quỹ: afterEach xóa giao dịch, sổ cái
+      // nhưng không biết quỹ, nên trả số dư quỹ về để đối soát không lệch
+      await withLedgerMaintenance(ownerDataSource, (manager) =>
+        manager.update(Account, fund.id, { balance: fund.balance }),
+      );
+    }
+  });
+
   // 7. Thiếu Idempotency-Key trong Header
   it('7.từ chối khi thiếu Idempotency-Key header', async () => {
     const response = await request(app.getHttpServer())
