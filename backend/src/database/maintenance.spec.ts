@@ -71,6 +71,17 @@ describe('runMaintenance — bảo trì có vết audit', () => {
     );
   });
 
+  it.each(['COMMIT;', 'commit;', 'ROLLBACK TO SAVEPOINT x;', '  commit  '])(
+    'file SQL chứa %s -> ném lỗi trước khi mở transaction (COMMIT giữa file sẽ commit phần trước mà không có vết audit)',
+    async (sql) => {
+      await expect(runMaintenance({ ...options, sql }, ds)).rejects.toThrow(
+        /COMMIT|ROLLBACK/,
+      );
+      expect(ds.transaction).not.toHaveBeenCalled();
+      expect(manager.insert).not.toHaveBeenCalled();
+    },
+  );
+
   it('SQL bảo trì lỗi -> transaction rollback, KHÔNG ghi audit (không có cửa sổ sửa mà không log)', async () => {
     manager.query.mockImplementation(async (sql: string) => {
       if (sql === options.sql) throw new Error('permission denied');

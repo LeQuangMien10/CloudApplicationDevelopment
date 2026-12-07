@@ -18,11 +18,11 @@ Cách đọc: `✓ 200/201` = được gọi thành công; `403` = guard chặn;
 | Endpoint | Khách | Cus | Op | Aud | Adm | Bằng chứng |
 |---|---|---|---|---|---|---|
 | `GET /auth/me` | 401 | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | `roles.e2e` (me trả role), `login-identifier.e2e` (staff `phone: null`) |
-| `GET /accounts/me` | 401 | ✓ 200 (tài khoản mình) | ⚠️ `200 []` | ⚠️ `200 []` | ⚠️ `200 []` | staff không có tài khoản ngân hàng — `role-matrix.e2e` |
+| `GET /accounts/me` | 401 | ✓ 200 (tài khoản mình) | ⚠️ `200 []` | ⚠️ `200 []` | ✓ `200` (1 dòng: **tài khoản quỹ** `000000000000`, seed gán cho admin) | `role-matrix.e2e` |
 | `GET /accounts/lookup/:accountNumber` | 401 | ✓ 200 | ✓ 200 | ✓ 200 | ✓ 200 | `operator-account-lookup.e2e` (mọi vai trò đăng nhập đều nhận 3 trường: số TK, tên, trạng thái — không số dư;endpoint cho màn hình chuyển khoản). Số dư theo vai trò xem hàng `/operator/accounts` bên dưới |
 | `POST /transactions/transfer` | 401 | ✓ 201 | `404 SENDER_ACCOUNT_NOT_FOUND` (staff không có tài khoản nguồn) | như Op | như Op | `transfer.e2e` (customer), ma trận e2e (staff) |
-| `GET /transactions` | 401 | ✓ 200 (của mình) | ⚠️ `404 ACCOUNT_NOT_FOUND` | ⚠️ `404` | ⚠️ `404` | `transfer.e2e` (customer); **lệch api.md** — xem cuối trang |
-| `GET /transactions/:id` | 401 | ✓ 200 (bên gửi/nhận) | ⚠️ `404 TRANSACTION_NOT_FOUND` | ⚠️ `404` | ⚠️ `404` | `transfer.e2e` (4.3 customer); **lệch api.md** |
+| `GET /transactions` | 401 | ✓ 200 (của mình) | ⚠️ `404 ACCOUNT_NOT_FOUND` | ⚠️ `404` | ✓ `200` (history của **tài khoản quỹ** — gồm các giao dịch nạp) | `transfer.e2e` (customer); **lệch api.md** — xem cuối trang; cột Adm: `role-matrix.e2e` |
+| `GET /transactions/:id` | 401 | ✓ 200 (bên gửi/nhận) | ⚠️ `404 TRANSACTION_NOT_FOUND` | ⚠️ `404` | ⚠️ `404 TRANSACTION_NOT_FOUND` (admin không phải bên gửi/nhận giao dịch khách) | `transfer.e2e` (4.3 customer); **lệch api.md** |
 
 ## Admin
 
@@ -52,7 +52,8 @@ Cách đọc: `✓ 200/201` = được gọi thành công; `403` = guard chặn;
 
 ## Lệch đã phát hiện khi rà ma trận
 
-1. **⚠️ api.md ghi "Operator, Auditor xem được giao dịch của mọi tài khoản" — code KHÔNG làm điều này.** `TransactionsService.getTransactionHistory/getTransactionById` tra cứu account theo `userId` chặt: staff không sở hữu tài khoản nào nên nhận `404 ACCOUNT_NOT_FOUND` / `404 TRANSACTION_NOT_FOUND`. Đây là hành vi từ Phase 1 (trước khi có vai trò), api.md viết như tính năng đã có. **Cần nhóm quyết:** hoặc implement staff view (staff truyền `accountId` bất kỳ được chấp nhận), hoặc sửa api.md khớp code. Ghi ở `role-matrix.e2e-spec.ts` theo hành vi code thật để e2e luôn xanh; đổi quyết định thì đổi test theo.
+1. **⚠️ ĐÃ XỬ LÝ (PR #35): api.md ghi "Operator, Auditor xem được giao dịch của mọi tài khoản" — code KHÔNG làm điều này.** `TransactionsService.getTransactionHistory/getTransactionById` tra cứu account theo `userId` chặt: staff không sở hữu tài khoản nào nên nhận `404 ACCOUNT_NOT_FOUND` / `404 TRANSACTION_NOT_FOUND`. Đây là hành vi từ Phase 1 (trước khi có vai trò), api.md viết như tính năng đã có.
+   **Hướng xử lý đã chọn: sửa api.md khớp code** — vì (1) tính năng staff view chưa từng tồn tại, implement bây giờ là thêm tính năng mới (cần spec riêng, đụng service của TV3) đúng lúc đóng băng tính năng tuần 13; (2) nhu cầu nghiệp vụ điều tra của staff đã được che bằng `audit-logs`, `operator/fraud-flags`, `reconciliation`; (3) nguyên tắc đề: "Build less, but design well". api.md đã sửa thành khẳng định hành vi thật + ghi hướng tương lai. Ma trận này ghi theo hành vi code thật; nếu nhóm sau này implement staff view thì đổi cả code, docs và test theo.
 
 ## Cách duy trì
 

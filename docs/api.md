@@ -37,7 +37,7 @@ Thiết kế dự kiến để các thành viên làm thống nhất. Người p
 Thay đổi ở API cũ:
 - **Xong (F4, TV3):** chuyển khoản lỗi nghiệp vụ được lưu thành giao dịch `failed` kèm `failureReason`. `GET /api/transactions` và `GET /api/transactions/:id` trả cả giao dịch này cho bên gửi. Chi tiết xem mục `POST /api/transactions/transfer` bên dưới.
 - **Xong (F9, TV2):** đăng nhập giới hạn **5 lần/phút theo IP**, chuyển khoản **30 lần/phút theo user**, vượt thì `429 RATE_LIMITED` kèm `details.retryAfter` (giây). Sai mật khẩu đủ **5 lần trong 15 phút** thì tạm khóa đăng nhập: thử lại (kể cả đúng mật khẩu) trả `423 LOGIN_TEMPORARILY_LOCKED` cho đến khi lần sai cũ nhất rời khỏi cửa sổ 15 phút. Đăng nhập thành công đưa bộ đếm về 0. Chi tiết xem mục `POST /api/auth/login`.
-- Operator, Auditor xem được giao dịch của mọi tài khoản. Cách lọc chốt khi làm F1.
+- **Chỉnh lại cho khớp code (PR #35):** staff (operator, auditor, admin) **không xem được giao dịch của khách** qua API khách — `GET /api/transactions` và `GET /api/transactions/:id` tra cứu theo tài khoản sở hữu, staff không sở hữu tài khoản nào nên nhận `404 ACCOUNT_NOT_FOUND` / `404 TRANSACTION_NOT_FOUND` (admin chỉ thấy giao dịch của tài khoản quỹ mình sở hữu). Khi cần điều tra, staff dùng `audit-logs`, `operator/fraud-flags`, `reconciliation`. api.md trước đây ghi "Operator, Auditor xem được giao dịch của mọi tài khoản" nhưng tính năng này chưa từng được implement (hành vi từ Phase 1) — quyết định giữ code, sửa docs khớp; nếu sau này cần staff view thì làm như tính năng mới có spec riêng. Ma trận đầy đủ: [ma-tran-endpoint-vai-tro.md](ma-tran-endpoint-vai-tro.md).
 
 ## Xác thực
 

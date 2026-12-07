@@ -53,6 +53,16 @@ export async function runMaintenance(
     );
   }
 
+  // Chặn transaction control trong file: COMMIT/ROLLBACK giữa file sẽ commit
+  // hoặc hủy phần trước mà không có vết audit — phá bảo chứng "một transaction,
+  // log và SQL commit cùng nhau". Toàn bộ file phải nằm trong transaction của
+  // script; commit cuối do script tự thực hiện.
+  if (/\b(?:commit|rollback)\b/i.test(options.sql)) {
+    throw new Error(
+      'File bảo trì không được chứa COMMIT/ROLLBACK — toàn bộ SQL phải commit cùng vết audit trong transaction của script',
+    );
+  }
+
   await ds.transaction(async (manager) => {
     await manager.query(SET_CONFIG[options.scope]);
     await manager.query(options.sql);
