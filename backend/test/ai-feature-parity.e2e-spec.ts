@@ -66,8 +66,8 @@ describe('Đặc trưng F6: SQL khớp với features.py (e2e)', () => {
       await fn(m);
     });
 
-  it('1. đủ 21 giao dịch completed, 12 đặc trưng lệch dưới 1e-6, completed_count_30d bằng đúng', async () => {
-    expect(expected).toHaveLength(21);
+  it('1. đủ 23 giao dịch completed, 12 đặc trưng lệch dưới 1e-6, completed_count_30d bằng đúng', async () => {
+    expect(expected).toHaveLength(23);
     await withFixture(async (m) => {
       const mismatches: unknown[] = [];
       for (const row of expected) {

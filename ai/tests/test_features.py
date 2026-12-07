@@ -110,10 +110,18 @@ def test_23_gio_viet_nam_sat_moc_doi_ngay(rows):
     assert f["hour_cos"] == pytest.approx(math.cos(2 * math.pi * 23 / 24))
 
 
+def test_lech_bien_duoi_1_mili_giay(rows):
+    # T24 sớm hơn mốc đầu khung 5 phút của T25 đúng 0,4 ms. Giữ micro giây thì không đếm,
+    # cắt xuống mili giây (Date của JS) thì T24 rơi đúng mốc và bị đếm
+    f = rows[tx_id("T25")].features
+    assert f["tx_count_5m"] == 0
+    assert f["tx_count_1h"] == 1
+
+
 def test_giao_dich_failed_khong_duoc_cham(rows):
     for code in ("T16", "T20", "T22"):
         assert tx_id(code) not in rows
-    assert len(rows) == 21
+    assert len(rows) == 23
 
 
 def test_failed_khong_lam_nguoi_nhan_het_moi(rows):
