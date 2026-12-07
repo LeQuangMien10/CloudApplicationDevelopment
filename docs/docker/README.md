@@ -17,6 +17,7 @@ docker compose up -d --build                             # build và chạy
 docker compose exec backend node dist/database/seed.js   # dữ liệu mẫu, chạy lần đầu
 curl http://localhost:3000/api/health                    # kiểm tra
 docker compose logs -f backend                           # xem log
+docker compose logs -f worker                            # log worker (outbox, đối soát)
 docker compose down                                      # tắt, giữ dữ liệu
 docker compose down -v                                   # tắt và xóa dữ liệu
 docker compose up -d db                                  # chỉ chạy DB để dev backend trên máy

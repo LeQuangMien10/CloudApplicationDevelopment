@@ -7,7 +7,9 @@ Hai cách chạy:
      python train.py --features data/out/features.csv --data-seed 42 --out model
    - Chia theo thời gian: 45 ngày đầu để huấn luyện, phần còn lại để đánh giá.
    - Huấn luyện không dùng label. Ngưỡng chọn trên 5 ngày cuối của tập huấn luyện, sao cho
-     tỷ lệ cảnh báo sai không quá 5 trên 1.000 giao dịch bình thường.
+     model gắn cờ thêm không quá 5 trên 1.000 giao dịch bình thường **mà luật không bắt**
+     (ai.md mục 6). Giao dịch luật đã bắt thì đằng nào Operator cũng xem, model gắn thêm cờ
+     không tốn thêm lượt xem nào, nên không tính vào ngưỡng.
 
 2. Model tạm khi chưa có dữ liệu giả lập (--dev):
      python train.py --dev --out model
@@ -28,12 +30,15 @@ import numpy as np
 
 from features import FEATURE_NAMES, FeatureRow, read_feature_csv
 from model import FOREST_PARAMS, ScoringModel, fit_forest, save_model
+from rules import evaluate_rules
 
 TRAIN_DAYS = 45
 THRESHOLD_SELECTION_DAYS = 5
 MAX_FALSE_POSITIVE_RATE = 0.005
 DEV_MODEL_VERSION = "if-dev"
 DEV_ROWS = 20_000
+# Ghi vào metadata: ngưỡng tính trên giao dịch bình thường không trúng luật nào
+THRESHOLD_BASIS = "normal-without-rule-hit"
 
 
 @dataclass
@@ -95,12 +100,23 @@ def train_from_features(
     forest, raw_min, raw_max = fit_forest(to_matrix(split.train))
     model = ScoringModel(forest, raw_min, raw_max, threshold=1.0, metadata={})
 
-    normal = [row for row in split.selection if row.label == 0]
+    normal = threshold_rows(split.selection)
     if not normal:
-        raise ValueError("5 ngày chọn ngưỡng không có giao dịch bình thường nào")
+        raise ValueError("5 ngày chọn ngưỡng không có giao dịch bình thường nào ngoài luật")
     model.threshold = choose_threshold(model.score(to_matrix(normal)))
     model.metadata = _metadata(model_version, len(split.train), data_seed, "features.csv")
+    model.metadata["thresholdBasis"] = THRESHOLD_BASIS
     return model, split
+
+
+def threshold_rows(rows: list[FeatureRow]) -> list[FeatureRow]:
+    """Giao dịch bình thường không trúng luật nào: phần cảnh báo sai mà model gây thêm.
+
+    Chọn ngưỡng trên mọi giao dịch bình thường thì phần đuôi bị chiếm bởi giao dịch luật đã bắt
+    (chi lương hàng loạt, chuyển khoản lớn của merchant). Ngưỡng khi đó cao tới mức model gần
+    như không bắt thêm được gì, và lệch hẳn khi khung chọn ngưỡng không có ngày trả lương.
+    """
+    return [row for row in rows if row.label == 0 and not evaluate_rules(row)]
 
 
 def synthetic_features(n: int, seed: int) -> np.ndarray:
@@ -179,16 +195,17 @@ def main() -> None:
 
 
 def _print_selection(model: ScoringModel, split: TimeSplit) -> None:
-    labels = np.array([row.label for row in split.selection])
-    flagged = model.score(to_matrix(split.selection)) >= model.threshold
-    normal, anomaly = labels == 0, labels == 1
+    normal = threshold_rows(split.selection)
+    anomaly = [row for row in split.selection if row.label == 1]
     print(
         f"Huấn luyện {len(split.train)} dòng, chọn ngưỡng trên {len(split.selection)} dòng, "
         f"đánh giá {len(split.evaluation)} dòng"
     )
-    print(f"Trên 5 ngày chọn ngưỡng: cảnh báo sai {flagged[normal].sum()}/{normal.sum()}", end="")
-    if anomaly.any():
-        print(f", bắt được {flagged[anomaly].sum()}/{anomaly.sum()} giao dịch bất thường")
+    extra = int((model.score(to_matrix(normal)) >= model.threshold).sum())
+    print(f"Trên 5 ngày chọn ngưỡng: cảnh báo sai thêm ngoài luật {extra}/{len(normal)}", end="")
+    if anomaly:
+        caught = int((model.score(to_matrix(anomaly)) >= model.threshold).sum())
+        print(f", model bắt được {caught}/{len(anomaly)} giao dịch bất thường")
     else:
         print()
 

@@ -1,4 +1,4 @@
-# Chạy toàn bộ: docker compose up -d --build
+# Chạy toàn bộ: docker compose up -d --build (db, backend, worker, scoring, frontend, caddy)
 # Chỉ chạy DB để dev backend trên máy: docker compose up -d db
 # Giao diện: https://localhost (Caddy, chứng chỉ tự ký) hoặc http://localhost:8080 (nginx trực tiếp)
 # Trên server: đặt DOMAIN trong .env, Caddy tự xin chứng chỉ Let's Encrypt cho domain đó
@@ -25,6 +25,8 @@ services:
 
   backend:
     build: ./backend
+    # Đặt tên image để worker dùng lại, không build lần hai
+    image: banking-backend
     container_name: banking-backend
     env_file:
       - path: .env
@@ -41,6 +43,41 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Worker (F5, F6, F7): xử lý outbox, luật gian lận, đối soát mỗi ngày, quét giao dịch treo.
+  # Cùng image với backend, chỉ khác lệnh chạy. Không mở cổng.
+  worker:
+    image: banking-backend
+    pull_policy: never
+    container_name: banking-worker
+    command: ["node", "dist/worker.js"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      # Dịch vụ chấm điểm trong mạng docker. Để trống trong .env thì vẫn dùng địa chỉ này
+      SCORING_URL: ${SCORING_URL:-http://scoring:8000}
+    # Healthcheck của image gọi cổng 3000, worker không có HTTP nên tắt đi
+    healthcheck:
+      disable: true
+    # Chờ backend healthy: lúc đó migration đã chạy và user bank_app đã được tạo.
+    # Cố ý không chờ scoring healthy: tắt scoring thì worker vẫn chạy và gắn cờ bằng luật
+    # (docs/phase2/ai.md mục 2, 12). Bộ ngắt mạch trong worker lo việc dịch vụ không trả lời.
+    depends_on:
+      backend:
+        condition: service_healthy
+    # Khi tắt, worker chờ sự kiện đang xử lý xong (tắt an toàn), cho thêm thời gian
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # Dịch vụ chấm điểm Isolation Forest (docs/phase2/ai.md mục 7). Healthcheck có sẵn trong image.
+  # Không mở cổng ra ngoài, kể cả 127.0.0.1: chỉ worker gọi qua http://scoring:8000.
+  scoring:
+    build: ./ai
+    container_name: banking-scoring
     restart: unless-stopped
 
   frontend:

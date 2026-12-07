@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -11,11 +12,13 @@ import pytest
 
 from features import FEATURE_NAMES, FeatureRow
 from model import METADATA_FILE, load_model, save_model
+from rules import evaluate_rules
 from train import (
     MAX_FALSE_POSITIVE_RATE,
     choose_threshold,
     split_by_time,
     synthetic_features,
+    threshold_rows,
     to_matrix,
     train_dev,
     train_from_features,
@@ -86,15 +89,36 @@ def test_chon_nguong_khi_diem_trung_nhau():
 
 def test_huan_luyen_tren_du_lieu_co_nhan():
     model, split = train_from_features(labeled_rows(), data_seed=7, model_version="if-test.1")
-    normal = [r for r in split.selection if r.label == 0]
+    normal = threshold_rows(split.selection)
     flagged = model.score(to_matrix(normal)) >= model.threshold
     assert flagged.sum() <= MAX_FALSE_POSITIVE_RATE * len(normal)
+    assert model.metadata["thresholdBasis"] == "normal-without-rule-hit"
 
     anomalies = [r for r in split.evaluation if r.label == 1]
     caught = model.score(to_matrix(anomalies)) >= model.threshold
     assert caught.mean() > 0.8
     assert model.metadata["trainRows"] == len(split.train)
     assert model.metadata["features"] == list(FEATURE_NAMES)
+
+
+def test_giao_dich_luat_da_bat_khong_tinh_vao_nguong():
+    # Thêm vào 5 ngày chọn ngưỡng nhiều giao dịch bình thường trúng HIGH_VELOCITY, rất lạ với
+    # model. Chúng không được đẩy ngưỡng lên: ngưỡng phải giữ nguyên như khi không có chúng
+    rows = labeled_rows()
+    base, split = train_from_features(rows, data_seed=7, model_version="if-test.1")
+    burst = []
+    for i, row in enumerate(split.selection[:100]):
+        features = dict(row.features, tx_count_5m=30.0, tx_count_1h=30.0, tx_count_24h=30.0)
+        burst.append(dataclasses.replace(row, transaction_id=f"burst{i}", features=features))
+    with_burst, _ = train_from_features(rows + burst, data_seed=7, model_version="if-test.1")
+    assert all(evaluate_rules(row) == ["HIGH_VELOCITY"] for row in burst)
+    assert len(threshold_rows(burst)) == 0
+    # Rừng huấn luyện lại trên dữ liệu có thêm dòng nên điểm đổi chút ít, ngưỡng gần như giữ nguyên
+    assert with_burst.threshold == pytest.approx(base.threshold, abs=0.05)
+    # Nếu tính cả các dòng này, ngưỡng nhảy lên gần điểm của chúng
+    all_normal = [r for r in split.selection + burst if r.label == 0]
+    naive = choose_threshold(with_burst.score(to_matrix(all_normal)))
+    assert naive > with_burst.threshold + 0.05
 
 
 def test_model_tam_chay_lai_ra_cung_ket_qua():

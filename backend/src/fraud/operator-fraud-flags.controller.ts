@@ -24,6 +24,10 @@ import {
   FraudFlagPageResponse,
   FraudFlagResponse,
 } from './dto/fraud-flag.response.js';
+import {
+  FraudFlagStatsQuery,
+  FraudFlagStatsResponse,
+} from './dto/fraud-flag-stats.js';
 import { ListFraudFlagsQuery } from './dto/list-fraud-flags.query.js';
 import { ReviewFraudFlagDto } from './dto/review-fraud-flag.dto.js';
 import { FraudFlagsService } from './fraud-flags.service.js';
@@ -42,13 +46,27 @@ export class OperatorFraudFlagsController {
   @Get()
   @Roles(UserRole.OPERATOR, UserRole.AUDITOR, UserRole.ADMIN)
   @ApiOperation({
-    summary: 'Danh sách cảnh báo bất thường, mới nhất trước, lọc theo status',
+    summary:
+      'Danh sách cảnh báo bất thường, lọc theo status, sort=newest (mặc định) hoặc score',
   })
   @ApiResponse({ status: 200, type: FraudFlagPageResponse })
   @ApiResponse({ status: 400, description: 'VALIDATION_ERROR' })
   @ApiResponse({ status: 403, description: 'FORBIDDEN' })
   list(@Query() query: ListFraudFlagsQuery): Promise<FraudFlagPageResponse> {
     return this.fraudFlagsService.findPaginated(query);
+  }
+
+  @Get('stats')
+  @Roles(UserRole.OPERATOR, UserRole.AUDITOR, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Số cảnh báo và precision thực tế theo từng luật, từ kết quả Operator xử lý',
+  })
+  @ApiResponse({ status: 200, type: FraudFlagStatsResponse })
+  @ApiResponse({ status: 400, description: 'VALIDATION_ERROR' })
+  @ApiResponse({ status: 403, description: 'FORBIDDEN' })
+  stats(@Query() query: FraudFlagStatsQuery): Promise<FraudFlagStatsResponse> {
+    return this.fraudFlagsService.stats(query.days);
   }
 
   @Patch(':id')

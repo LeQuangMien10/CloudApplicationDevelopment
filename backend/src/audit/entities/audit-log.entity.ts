@@ -29,6 +29,8 @@ export enum AuditAction {
   RECONCILIATION_RUN = 'reconciliation_run',
   TRANSACTION_TIMED_OUT = 'transaction_timed_out',
   FRAUD_FLAG_REVIEWED = 'fraud_flag_reviewed',
+  LEDGER_MAINTENANCE_USED = 'ledger_maintenance_used',
+  AUDIT_MAINTENANCE_USED = 'audit_maintenance_used',
 }
 
 export type AuditTargetType =
