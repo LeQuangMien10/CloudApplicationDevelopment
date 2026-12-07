@@ -87,7 +87,10 @@ describe('Đăng nhập bằng email hoặc số điện thoại (F12, e2e)', ()
   it('né khóa bằng đổi định dạng SĐT không được: 4 sai dạng 090 + 1 sai dạng +84 -> đúng mật khẩu vẫn 423', async () => {
     const phone84 = newPhone();
     const phone0 = `0${phone84.slice(2)}`;
-    await registerCustomer(app, { fullName: 'Khách Đổi Format', phone: phone84 });
+    await registerCustomer(app, {
+      fullName: 'Khách Đổi Format',
+      phone: phone84,
+    });
 
     for (let i = 0; i < 4; i++) {
       await login(phone0, 'SaiMatKhau@1').expect(401);
@@ -99,13 +102,17 @@ describe('Đăng nhập bằng email hoặc số điện thoại (F12, e2e)', ()
   });
 
   it('một tài khoản một bộ đếm: sai 5 lần qua email -> đăng nhập đúng qua SĐT cũng 423, và ngược lại', async () => {
-    const viaEmail = await registerCustomer(app, { fullName: 'Khách Hai Định Danh' });
+    const viaEmail = await registerCustomer(app, {
+      fullName: 'Khách Hai Định Danh',
+    });
     for (let i = 0; i < 5; i++) {
       await login(viaEmail.email!, 'SaiMatKhau@1').expect(401);
     }
     await login(`0${viaEmail.phone.slice(2)}`, 'Password@123').expect(423);
 
-    const viaPhone = await registerCustomer(app, { fullName: 'Khách Hai Định Danh 2' });
+    const viaPhone = await registerCustomer(app, {
+      fullName: 'Khách Hai Định Danh 2',
+    });
     for (let i = 0; i < 5; i++) {
       await login(viaPhone.phone, 'SaiMatKhau@1').expect(401);
     }
@@ -116,20 +123,24 @@ describe('Đăng nhập bằng email hoặc số điện thoại (F12, e2e)', ()
     // X-Forwarded-For riêng cho bucket trống (pattern login-ip-rate-limit của F9)
     savedLoginLimit = process.env.RATE_LIMIT_LOGIN_PER_MIN;
     process.env.RATE_LIMIT_LOGIN_PER_MIN = '2';
-    const ip = `198.51.100.${Date.now() % 200 + 10}`;
+    const ip = `198.51.100.${(Date.now() % 200) + 10}`;
     try {
       for (let i = 0; i < 2; i++) {
         await login(`no-such-${Date.now()}-${i}@example.com`, 'Sai@123')
           .set('X-Forwarded-For', ip)
           .expect(401);
       }
-      const third = await login(`no-such-${Date.now()}-3@example.com`, 'Sai@123')
+      const third = await login(
+        `no-such-${Date.now()}-3@example.com`,
+        'Sai@123',
+      )
         .set('X-Forwarded-For', ip)
         .expect(429);
       expect(third.body.code).toBe('RATE_LIMITED');
       expect(third.body.details.retryAfter).toBeGreaterThan(0);
     } finally {
-      if (savedLoginLimit === undefined) delete process.env.RATE_LIMIT_LOGIN_PER_MIN;
+      if (savedLoginLimit === undefined)
+        delete process.env.RATE_LIMIT_LOGIN_PER_MIN;
       else process.env.RATE_LIMIT_LOGIN_PER_MIN = savedLoginLimit;
       savedLoginLimit = undefined;
     }

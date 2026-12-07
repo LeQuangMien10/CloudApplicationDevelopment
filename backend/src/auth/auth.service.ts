@@ -177,7 +177,9 @@ export class AuthService {
    */
   async login(dto: LoginDto): Promise<LoginResponseDto> {
     const isEmail = dto.identifier.includes('@');
-    const identifierNorm = isEmail ? dto.identifier : normalizePhone(dto.identifier);
+    const identifierNorm = isEmail
+      ? dto.identifier
+      : normalizePhone(dto.identifier);
     const identifier = identifierNorm ?? dto.identifier;
     const ip = getRequestContext()?.ip ?? null;
 

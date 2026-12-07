@@ -8,10 +8,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { getRequestContext } from '../common/request-context.js';
-import {
-  OtpRequestDto,
-  OtpRequestResponseDto,
-} from './dto/auth.dto.js';
+import { OtpRequestDto, OtpRequestResponseDto } from './dto/auth.dto.js';
 import { OtpThrottlerGuard } from './otp-throttler.guard.js';
 import { OtpService } from './otp.service.js';
 

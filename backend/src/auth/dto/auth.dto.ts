@@ -23,7 +23,7 @@ export class RegisterDto {
     example: '0901234567',
     description: 'Số điện thoại di động Việt Nam, đã nhận mã OTP',
   })
-  @Matches(/^\+?84|0\d{9}$/, {
+  @Matches(/^(\+?84|0)\d{9}$/, {
     message: 'phone phải là số điện thoại di động Việt Nam hợp lệ',
   })
   phone: string;
@@ -82,7 +82,7 @@ export class OtpRequestDto {
     example: '0901234567',
     description: 'Số điện thoại di động Việt Nam, chuẩn hóa ở service',
   })
-  @Matches(/^\+?84|0\d{9}$/, {
+  @Matches(/^(\+?84|0)\d{9}$/, {
     message: 'phone phải là số điện thoại di động Việt Nam hợp lệ',
   })
   phone: string;
