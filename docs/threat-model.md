@@ -8,17 +8,19 @@ Phụ trách: TV2 Châu Anh (F10 Phase 2), Hiếu bổ sung bằng chứng hạ 
 
 ---
 
-## 0. Bảng tổng hợp 5 rủi ro chính
+## 0. Bảng tổng hợp 7 rủi ro chính
 
 Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Thấp, Trung bình, Cao. Cột "Còn lại" là mức sau khi đã có biện pháp.
 
 | # | Asset | Threat | Attack surface | Khả năng | Tác động | Control chính | Còn lại |
 |---|---|---|---|---|---|---|---|
-| 1 | Tài khoản khách hàng | Đoán mật khẩu hàng loạt, credential stuffing | `POST /api/auth/login`, công khai | Cao | Cao | bcrypt cost 12, rate limit theo IP, khóa đăng nhập theo email, thông báo lỗi không phân biệt | Thấp |
+| 1 | Tài khoản khách hàng | Đoán mật khẩu hàng loạt, credential stuffing | `POST /api/auth/login`, công khai | Cao | Cao | bcrypt cost 12, rate limit theo IP, khóa đăng nhập theo tài khoản, thông báo lỗi không phân biệt | Thấp |
 | 2 | Phiên đăng nhập | Token bị đánh cắp rồi dùng tiếp | Mọi API cần token, `localStorage` ở frontend | Trung bình | Cao | Token 15 phút, mỗi request kiểm tra trạng thái và vai trò trong DB | Trung bình |
 | 3 | Chức năng của staff | Vượt quyền: customer gọi API staff, auditor sửa dữ liệu, tự nâng vai trò | API `/operator`, `/admin`, `/audit-logs`, `/reconciliation` | Trung bình | Cao | Guard theo vai trò ở mọi endpoint nhạy cảm, đăng ký luôn tạo customer, dữ liệu người khác trả `404` | Thấp |
 | 4 | Sổ cái, audit log | Người có quyền vào DB sửa, xóa để che gian lận | Kết nối database, credential của ứng dụng | Thấp | Cao | User DB của ứng dụng chỉ `SELECT`, `INSERT`; trigger chặn sửa, xóa kể cả owner | Thấp |
 | 5 | Số dư, lịch sử giao dịch | Ghi nửa chừng, mất vết audit khi có lỗi hoặc chạy đồng thời | Luồng chuyển tiền | Trung bình | Cao | Một DB transaction, sổ cái kép kiểm tra lúc commit, Idempotency-Key, audit log cùng transaction, đối soát hằng ngày | Thấp |
+| 6 | Tài khoản khách hàng, chi phí SMS | Brute-force mã OTP, SMS pumping qua luồng xin mã công khai | `POST /api/auth/otp/request`, công khai (F11) | Cao | Trung bình | Mã 6 số bcrypt hash, dùng một lần, sai 5 lần vô hiệu, hạn 5 phút; throttle IP 5 lần/phút; cooldown 60 giây theo SĐT đã chuẩn hóa; sandbox chỉ với console | Thấp |
+| 7 | Sổ cái, số dư khách | Operator nạp sai số tiền, nạp trùng, hoặc lạm dụng quyền nạp | `POST /api/operator/accounts/:id/deposit` (UC1) | Thấp | Cao | Role guard (Operator/Admin), Idempotency-Key chống nạp trùng (key scope theo từng operator, hash gồm accountId), hạn mức 1 tỷ đồng mỗi lần nạp, khóa 2 tài khoản theo thứ tự, audit `deposit_completed` kèm amount để Auditor rà soát | Thấp |
 
 ---
 
@@ -32,7 +34,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Mật khẩu băm bằng bcrypt cost 12 (`BCRYPT_COST` trong `backend/src/auth/auth.service.ts`). Mỗi lần đoán tốn khoảng vài trăm mili giây CPU, và không giải ngược được.
 - Rate limit đăng nhập **5 lần mỗi phút theo IP** bằng `@nestjs/throttler` (`LoginThrottlerGuard`). Ngưỡng chỉnh qua `RATE_LIMIT_LOGIN_PER_MIN`, không phải sửa code.
 - Backend lấy IP client thật khi đứng sau 2 lớp proxy (Caddy rồi nginx) nhờ `trust proxy` 2 lớp trong `backend/src/app.setup.ts`, chỉnh bằng `TRUST_PROXY_HOPS`. Nếu tin sai số lớp, mọi người dùng bị tính chung IP của proxy.
-- Khóa đăng nhập khi **sai 5 lần trong 15 phút theo email** (bảng `login_attempts`, trả `423 LOGIN_TEMPORARILY_LOCKED` kèm `retryAfter`). Cách này chặn được cả khi kẻ tấn công đổi IP. Kiểm tra khóa chạy **trước** bcrypt để không tốn CPU của server. Đăng nhập thành công giữa chừng đưa bộ đếm về 0, nên người dùng thật không bị khóa mãi.
+- Khóa đăng nhập khi **sai 5 lần trong 15 phút theo tài khoản** (từ F12, sai qua email hay qua SĐT của cùng một khách đều chung một bộ đếm) (bảng `login_attempts`, trả `423 LOGIN_TEMPORARILY_LOCKED` kèm `retryAfter`). Cách này chặn được cả khi kẻ tấn công đổi IP. Kiểm tra khóa chạy **trước** bcrypt để không tốn CPU của server. Đăng nhập thành công giữa chừng đưa bộ đếm về 0, nên người dùng thật không bị khóa mãi.
 - Lỗi đăng nhập không phân biệt sai email hay sai mật khẩu (`INVALID_CREDENTIALS`), và luôn so khớp với một hash giả khi email không tồn tại, để chống dò email và timing attack.
 - Mỗi lần bị khóa ghi audit log `auth_login_locked`, làm bằng chứng điều tra sau sự cố.
 
@@ -52,7 +54,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 **Khoảng trống còn lại:**
 - Chưa có WAF hay CAPTCHA cho lưu lượng phân tán từ nhiều IP.
 - Bộ đếm của throttler nằm trong bộ nhớ, restart container là mất. Chấp nhận được với một máy chủ. Nếu chạy nhiều máy thì cần nơi lưu chung, ví dụ Redis.
-- Kiểm tra khóa theo email không khóa transaction: hai request sai gửi đồng thời có thể cùng đọc một giá trị đếm trước khi dòng mới được ghi (TOCTOU). Phần vượt ngưỡng này nhỏ, vì rate limit theo IP vẫn giới hạn 5 lần mỗi phút. Chấp nhận.
+- Kiểm tra khóa đăng nhập không khóa transaction: hai request sai gửi đồng thời có thể cùng đọc một giá trị đếm trước khi dòng mới được ghi (TOCTOU). Phần vượt ngưỡng này nhỏ, vì rate limit theo IP vẫn giới hạn 5 lần mỗi phút. Chấp nhận.
 - Bảng `login_attempts` chưa có job dọn. Truy vấn luôn giới hạn trong 15 phút nên không chậm đi, nhưng bảng tăng mãi. Cần chính sách giữ dữ liệu khi chạy thật.
 
 ---
@@ -158,6 +160,59 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 
 ---
 
+## 6. Lợi dụng luồng OTP công khai (F11)
+
+**Mô tả:** `POST /api/auth/otp/request` công khai nên kẻ tấn công có thể (a) đoán mã OTP của người khác (chỉ 1 triệu tổ hợp), (b) lợi dụng làm "SMS pumping" — spam xin mã cho hàng loạt SĐT để đốt chi phí SMS của ngân hàng, (c) dò SĐT nào đã đăng ký qua `409 PHONE_ALREADY_EXISTS`, (d) gửi đồng thời hai request đăng ký cùng SĐT để cố tạo trùng (TOCTOU).
+
+**Tác nhân:** bất kỳ ai truy cập được API, tự động.
+
+**Biện pháp đã làm:**
+- Mã OTP 6 số sinh bằng `crypto.randomInt`, lưu **bcrypt hash cost 12** trong `otp_codes`, hạn 5 phút, dùng một lần (`consumed_at` đánh dấu trong cùng transaction tạo user).
+- Nhập sai **5 lần thì mã vô hiệu** (`423 OTP_ATTEMPTS_EXCEEDED`), đếm tăng bằng một lệnh UPDATE ngoài transaction đăng ký nên rollback không nuốt mất bộ đếm.
+- So khớp mã chạy trong transaction đang giữ `SELECT ... FOR UPDATE` dòng otp, race tạo trùng user chặn bằng unique partial index `users_phone_key` (bắt `409 PHONE_ALREADY_EXISTS`).
+- Throttle xin mã **5 lần/phút theo IP** (`RATE_LIMIT_OTP_PER_MIN`) và **cooldown 60 giây theo SĐT đã chuẩn hóa** — `0901234567` và `+84901234567` là một key, không luân phiên định dạng để né được.
+- `OTP_SANDBOX=true` (trả mã trong response để test) chỉ hợp lệ khi `SMS_PROVIDER=console` — tổ hợp khác fail-fast lúc khởi động, không bao giờ trả mã trong response môi trường thật.
+- `409 PHONE_ALREADY_EXISTS` lộ SĐT đã đăng ký — chấp nhận vì khớp pattern `EMAIL_ALREADY_EXISTS` hiện có (đặc tả design.md §9); phương án silent-drop ghi ở phần làm thêm.
+- Mỗi lần xin mã và mỗi lần nhập sai đều ghi audit log (`auth_otp_requested`, `auth_otp_failed` kèm `reason`), metadata không bao giờ chứa mã OTP hay hash.
+
+**Bằng chứng:**
+- `backend/test/otp-request.e2e-spec.ts`: xin lại trong 60 giây → `429`; định dạng khác của cùng số vẫn tính một key cooldown; SĐT đã đăng ký → `409`; vượt ngưỡng IP → `429`.
+- `backend/test/register-phone.e2e-spec.ts`: sai 5 lần → `423` không có `retryAfter`; mã hết hạn → `400`; SĐT trùng do race (chèn user giữa request OTP và submit) → `409`; audit không chứa mã OTP.
+- `backend/src/auth/otp.service.spec.ts`: attempts chạm 5 → `max_attempts` và audit reason đổi thành `max_attempts`.
+- Fail-fast sandbox/provider: `backend/src/common/sms/sms.factory.spec.ts`.
+
+**Khoảng trống còn lại:**
+- Cooldown 60 giây theo SĐT kiểm tra **trong DB** (`otp_codes`) nên sống qua restart và chạy nhiều backend dùng chung một cửa sổ; riêng bộ đếm throttle theo IP vẫn nằm trong bộ nhớ throttler — restart container là mất, chấp nhận với một máy chủ (cùng khoảng trống với bộ đếm F9).
+- Cooldown là check-then-insert (TOCTOU): hai request đồng thời cùng SĐT từ IP khác nhau có thể đều qua check và cấp 2 SMS. Throttle IP (5 lần/phút) giới hạn phần nào; nếu sau này chạy nhiều backend thật thì cân nhắc khóa ứng dụng hoặc unique constraint theo cửa sổ.
+- Dò SĐT toàn cục qua nhiều mã khác nhau vẫn khả thi hơn so với silent-drop (trả 200 như gửi thật); chưa làm vì đổi trải nghiệm người dùng thật.
+- Khi bật SMS provider thật phải có cap chi phí cho SMS pumping — đây là lý do adapter provider thật nằm ngoài F11.
+
+---
+
+## 7. Operator nạp sai, nạp trùng hoặc lạm dụng quyền nạp (UC1)
+
+**Mô tả:** `POST /api/operator/accounts/:id/deposit` ghi trực tiếp tiền vào tài khoản khách. Operator gõ nhầm số tiền (thừa/zéro), double-click nạp trùng, hoặc lạm dụng quyền nạp vào tài khoản đồng phạm.
+
+**Tác nhân:** operator (staff có quyền), hoặc kẻ chiếm được tài khoản operator.
+
+**Biện pháp đã làm:**
+- Role guard: chỉ Operator và Admin gọi được; customer/auditor nhận `403`.
+- **Idempotency-Key bắt buộc** tái dùng pattern transfer: cùng key cùng nội dung trả đúng response cũ (nạp trùng không xảy ra khi retry mạng), khác nội dung `409 IDEMPOTENCY_CONFLICT`; hai request song song cùng key chỉ sinh một giao dịch.
+- Khóa 2 tài khoản (quỹ + đích) theo thứ tự số tài khoản tăng dần trước khi cập nhật; 2 bút toán qua `LedgerPostingService` có assert cân; tổng số dư hệ thống luôn bằng 0 (kiểm được bằng `SELECT sum(balance)`).
+- Không nạp vào chính quỹ (`422 CANNOT_MODIFY_SYSTEM_ACCOUNT`); đích phải `active` (`422 TARGET_ACCOUNT_NOT_ACTIVE`) — nạp là tiền vào nên chặn như nhận chuyển khoản.
+- **Hạn mức 1.000.000.000đ mỗi lần nạp** (chung với chuyển khoản, `MAX_TRANSACTION_AMOUNT` trong `common/money.ts`): gõ thừa số 0 bị chặn với `400 AMOUNT_LIMIT_EXCEEDED`. Hạn mức cũng giữ số dư tài khoản quỹ, vốn âm dần, xa giới hạn `numeric(18,2)`. Trước khi có hạn mức, nạp số gần `10^16` trả `500` do tràn số.
+- Mỗi lần nạp ghi audit `deposit_completed` trong cùng transaction với metadata `amount`, `accountNumber`, để Auditor rà soát trên màn hình Auditor. **Đối soát không phát hiện được nạp sai số tiền:** quỹ trừ đúng bằng số khách được cộng nên sổ cái vẫn cân. Đã thử: nạp 9 triệu tỷ đồng rồi chạy đối soát, kết quả vẫn `ok`.
+
+**Bằng chứng:**
+- `backend/test/operator-deposit.e2e-spec.ts`, 11 test, gồm cả vượt hạn mức `400` và đúng 1 tỷ `201`: thành công (2 bút toán cân, tổng số dư = 0, audit có metadata), customer/auditor `403`, amount sai `400`, thiếu key `400`, nạp vào quỹ `422`, tài khoản frozen `422` rồi mở lại nạp được, id không tồn tại `404`, gửi lại cùng key trả response cũ, cùng key khác nội dung `409`, song song cùng key chỉ 1 giao dịch.
+- `backend/src/transactions/deposit.service.spec.ts`: unit cho từng nhánh lỗi và thứ tự khóa.
+
+**Khoảng trống còn lại:**
+- Chưa có bước duyệt hai người (approval workflow) và hạn mức theo ngày: operator nhầm số dưới hạn mức, hoặc nạp nhiều lần dưới hạn mức, vẫn ghi được vào sổ. Chỉ phát hiện được khi Auditor rà audit `deposit_completed`.
+- Chưa có outbox event cho nạp tiền — chưa có bên tiêu thụ; khi F6 cần chấm điểm nạp bất thường thì thêm `DEPOSIT_COMPLETED` vào worker là một handler.
+
+---
+
 ## Kịch bản demo "Security & audit review"
 
 Mỗi bước đều có audit log để chứng minh truy vết. Chuẩn bị: backend chạy local (`npm run start:dev`, đặt `TRUST_PROXY_HOPS=0` vì không có proxy phía trước), DB đã `db:reset`, Swagger mở ở `http://localhost:3000/api/docs`, một cửa sổ psql sẵn sàng (`docker compose exec db psql -U bank -d banking`).
@@ -165,7 +220,7 @@ Mỗi bước đều có audit log để chứng minh truy vết. Chuẩn bị: 
 | # | Hành động | Điều người xem thấy |
 |---|---|---|
 | 1 | Brute force: đăng nhập sai mật khẩu của một email 6 lần liên tiếp | 5 lần đầu `401 INVALID_CREDENTIALS`, lần 6 `429 RATE_LIMITED` kèm `retryAfter` (rate limit theo IP) |
-| 2 | **Chờ khoảng 60 giây** cho hết chặn theo IP, rồi đăng nhập bằng mật khẩu đúng vào email vừa sai đủ 5 lần | `423 LOGIN_TEMPORARILY_LOCKED` dù mật khẩu đúng, vì khóa theo email vẫn còn (F9). Làm ngay sau bước 1 thì sẽ thấy `429` trước, do chặn theo IP được kiểm tra trước. Đây không phải lỗi; có thể giải thích, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` như các test e2e |
+| 2 | **Chờ khoảng 60 giây** cho hết chặn theo IP, rồi đăng nhập bằng mật khẩu đúng vào tài khoản vừa sai đủ 5 lần | `423 LOGIN_TEMPORARILY_LOCKED` dù mật khẩu đúng, vì khóa theo tài khoản vẫn còn (F9). Làm ngay sau bước 1 thì sẽ thấy `429` trước, do chặn theo IP được kiểm tra trước. Đây không phải lỗi; có thể giải thích, hoặc tăng `RATE_LIMIT_LOGIN_PER_MIN` như các test e2e |
 | 3 | psql: `SELECT action, metadata FROM audit_logs ORDER BY created_at DESC LIMIT 10;` | Chuỗi `auth_login_failed` × 5, rồi `auth_login_locked`, và `auth_login_success` khi hết khóa |
 | 4 | Admin khóa user qua Swagger; user đó gọi `GET /api/auth/me` bằng token cũ | Token bị từ chối ngay `401 USER_LOCKED`; audit log có `user_locked` với actor là admin (rủi ro 2) |
 | 5 | Operator khóa tài khoản ngân hàng kèm `reason`; chủ tài khoản xem số dư rồi chuyển tiền | Vẫn đăng nhập và xem số dư được, nhưng chuyển đi hay nhận vào đều `422 ...NOT_ACTIVE`; audit log có `account_frozen` kèm lý do (F3) |

@@ -89,10 +89,12 @@ Tỷ lệ bất thường mặc định khoảng 2% số giao dịch. Mỗi giao
 | `NEW_PAYEE_LARGE` | Người nhận chưa từng giao dịch, số tiền lớn | `NEW_PAYEE_LARGE` |
 | `ACCOUNT_DRAIN` | Chuyển đi hơn 90% số dư | `DRAIN_ACCOUNT` |
 | `ODD_HOUR_LARGE` | Số tiền lớn vừa phải, từ 0 giờ đến 5 giờ | Không luật nào |
-| `MULE_FAN_IN` | Một tài khoản `mule` nhận từ nhiều người gửi khác nhau trong 24 giờ rồi chuyển đi gần hết | Không luật nào |
+| `MULE_FAN_IN` | Một tài khoản `mule` nhận từ nhiều người gửi khác nhau trong 24 giờ rồi chuyển đi gần hết, tách thành 2 đến 3 lệnh | Không luật nào |
 | `SUBTLE_COMBO` | Mỗi chỉ số chỉ hơi lệch, dưới ngưỡng của luật, nhưng lệch cùng lúc nhiều chỉ số | Không luật nào |
 
-Ba loại cuối là phần luật cố định không bắt được. Đây là chỗ để kiểm chứng model có thêm giá trị hay không. Nếu chỉ sinh những loại mà luật bắt được thì phép so sánh không có ý nghĩa.
+Ba loại cuối là phần luật cố định không bắt được. Đây là chỗ để kiểm chứng model có thêm giá trị hay không. Nếu chỉ sinh những loại mà luật bắt được thì phép so sánh không có ý nghĩa. Vì vậy từng giao dịch của ba loại này phải nằm dưới mọi ngưỡng ở mục 5:
+- **`MULE_FAN_IN`:** mỗi lệnh chuyển đi nhỏ hơn 90% số dư lúc đó, tổng các lệnh vẫn gần hết số dư. Chuyển một lệnh hết số dư thì `DRAIN_ACCOUNT` bắt được. Mỗi lần nhận và mỗi lệnh chuyển đi dưới 20.000.000đ, vì người nhận đều là người mới.
+- **`ODD_HOUR_LARGE`, `SUBTLE_COMBO`:** `amount_to_avg30` dưới 10, `tx_count_5m` dưới 5, chuyển cho người mới thì dưới 20.000.000đ, `drain_ratio` dưới 0,9.
 
 **Gắn nhãn cho mẫu gồm nhiều giao dịch** (`VELOCITY_BURST`, `MULE_FAN_IN`):
 - Mọi giao dịch của mẫu đều có `label = 1` và chung một `anomaly_group_id`. Với `MULE_FAN_IN` là cả các lần nhận tiền lẫn lần chuyển đi.

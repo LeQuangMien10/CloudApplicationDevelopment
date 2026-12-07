@@ -4,6 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
+import { registerCustomer as registerCustomerVia2Steps } from './support/register-customer.js';
 
 // Cần PostgreSQL đã chạy migration + seed: npm run db:reset (backend/), hoặc docker compose
 describe('Vai trò operator, auditor (F1, e2e)', () => {
@@ -25,7 +26,7 @@ describe('Vai trò operator, auditor (F1, e2e)', () => {
   async function loginAs(email: string, password: string) {
     const login = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email, password })
+      .send({ identifier: email, password })
       .expect(200);
     return login.body.accessToken as string;
   }
@@ -39,6 +40,7 @@ describe('Vai trò operator, auditor (F1, e2e)', () => {
     expect(me.body).toEqual({
       id: expect.any(String),
       email: 'operator@bank.local',
+      phone: null,
       fullName: 'Nhân viên vận hành',
       role: 'operator',
     });
@@ -53,6 +55,7 @@ describe('Vai trò operator, auditor (F1, e2e)', () => {
     expect(me.body).toEqual({
       id: expect.any(String),
       email: 'auditor@bank.local',
+      phone: null,
       fullName: 'Kiểm toán viên',
       role: 'auditor',
     });
@@ -71,16 +74,13 @@ describe('Vai trò operator, auditor (F1, e2e)', () => {
 
   it('đăng ký mới vẫn chỉ tạo customer, không tự nâng vai trò được', async () => {
     const email = `f1-${Date.now()}@example.com`;
-    const reg = await request(app.getHttpServer())
-      .post('/api/auth/register')
-      .send({ fullName: 'F1 User', email, password: 'Password@123' })
-      .expect(201);
+    const reg = await registerCustomerVia2Steps(app, { fullName: 'F1 User', email });
     const token = await loginAs(email, 'Password@123');
     const me = await request(app.getHttpServer())
       .get('/api/auth/me')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(me.body.role).toBe('customer');
-    expect(reg.body.accountNumber).toBeDefined();
+    expect(reg.accountNumber).toBeDefined();
   });
 });
