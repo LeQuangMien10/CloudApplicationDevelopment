@@ -272,9 +272,14 @@ export class TransactionsService {
         key: idempotencyKey,
       });
 
-      // 2. Lấy account_number KHÔNG LOCK — chỉ để sort
+      // 2. Lấy account_number KHÔNG LOCK — chỉ để sort.
+      // Tài khoản quỹ (isSystem) chỉ dùng cho nạp tiền của operator (issue #38): lọc ngay
+      // trong mọi câu truy vấn tài khoản, nên quỹ được coi như không tồn tại (404 giống
+      // số tài khoản không có, khớp API tra cứu, không lưu giao dịch failed) và không bao
+      // giờ bị khóa dòng bởi chuyển khoản. is_system không đổi sau khi tạo nên không cần
+      // khóa mới đọc đúng.
       const fromAccountMeta = await accountRepo.findOne({
-        where: { id: dto.fromAccountId, userId },
+        where: { id: dto.fromAccountId, userId, isSystem: false },
         select: { id: true, accountNumber: true },
       });
 
@@ -303,20 +308,20 @@ export class TransactionsService {
 
       if (shouldLockFromFirst) {
         fromAccount = await accountRepo.findOne({
-          where: { id: dto.fromAccountId, userId },
+          where: { id: dto.fromAccountId, userId, isSystem: false },
           lock: { mode: 'pessimistic_write' },
         });
         toAccount = await accountRepo.findOne({
-          where: { accountNumber: dto.toAccountNumber },
+          where: { accountNumber: dto.toAccountNumber, isSystem: false },
           lock: { mode: 'pessimistic_write' },
         });
       } else {
         toAccount = await accountRepo.findOne({
-          where: { accountNumber: dto.toAccountNumber },
+          where: { accountNumber: dto.toAccountNumber, isSystem: false },
           lock: { mode: 'pessimistic_write' },
         });
         fromAccount = await accountRepo.findOne({
-          where: { id: dto.fromAccountId, userId },
+          where: { id: dto.fromAccountId, userId, isSystem: false },
           lock: { mode: 'pessimistic_write' },
         });
       }

@@ -94,6 +94,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Chỉ seed tạo được operator, auditor. `POST /auth/register` luôn tạo `customer`, nên không ai tự nâng vai trò được.
 - Auditor chỉ đọc: được tra cứu tài khoản (Issue #11, không có `balance`) và xem báo cáo đối soát, nhưng bị chặn mọi API ghi.
 - Ở API của customer, dữ liệu của người khác trả `404` thay vì `403`, để không lộ là dữ liệu đó có tồn tại. Quy ước ghi trong `docs/Claude.md`.
+- Chuyển khoản chặn tài khoản quỹ `000000000000` ở cả hai chiều, trả `404` như tài khoản không tồn tại (issue #38). Admin sở hữu quỹ theo seed nhưng không rút được tiền khỏi quỹ qua API của khách hàng, kể cả khi quỹ dương; tiền chỉ ra khỏi quỹ qua luồng nạp tiền của operator, có audit log.
 
 **Bằng chứng:**
 - `backend/test/roles.e2e-spec.ts`: "operator và auditor không được gọi API khóa user (chỉ admin)", "đăng ký mới vẫn chỉ tạo customer, không tự nâng vai trò được".
@@ -101,6 +102,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - `backend/test/operator-accounts.e2e-spec.ts`: "phân quyền: operator và admin được, customer và auditor bị 403".
 - `backend/test/operator-account-lookup.e2e-spec.ts` (Issue #11): auditor nhận `200` nhưng không có `balance`, customer bị `403`.
 - `backend/test/reconciliation.e2e-spec.ts`: customer, operator không xem được báo cáo; auditor xem được nhưng không chạy được đối soát.
+- `backend/test/transfer.e2e-spec.ts` (6b) và `backend/test/role-matrix.e2e-spec.ts`: khách chuyển vào quỹ và admin chuyển từ quỹ đang dương đều nhận `404`, số dư không đổi.
 - Guard: `backend/src/auth/roles.guard.ts`.
 
 **Khoảng trống còn lại:** chưa có test tự động quét toàn bộ "mọi endpoint × mọi vai trò". Hiện mỗi endpoint mới tự viết test phân quyền của mình. Có thể sinh bảng test này từ Swagger khi các API của F6 xong.
