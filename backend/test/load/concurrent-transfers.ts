@@ -13,6 +13,8 @@
  * trừ khi đặt LOAD_ALLOW_REMOTE=true.
  */
 import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import bcrypt from 'bcrypt';
 import { config as loadEnv } from 'dotenv';
@@ -24,6 +26,18 @@ export const SENDER_COUNT = 50;
 export const LOW_BALANCE_SENDER_COUNT = 8;
 export const SENDER_DEPOSIT = '100000000.00';
 export const LOW_BALANCE_DEPOSIT = '50000.00';
+/** Mỗi user gửi đúng 20 lệnh: 50 x 20 = 1.000 lệnh. */
+export const TRANSFERS_PER_SENDER = 20;
+/** User gửi thường chuyển 7 lệnh vào tài khoản nóng: 42 x 7 = 294 lệnh. */
+export const HOT_TRANSFERS_PER_SENDER = 7;
+/** 5 lệnh cho tài khoản cặp, để A→B và B→A cùng tranh khóa hai dòng. */
+export const PARTNER_TRANSFERS_PER_SENDER = 5;
+/** 50.000đ chia lệnh 20.000đ: mỗi user ít tiền thành công đúng 2 lệnh. */
+export const LOW_BALANCE_AMOUNT = '20000.00';
+/** Lệnh chuyển thường từ 10.000đ đến 500.000đ: 20 lệnh không vượt 100 triệu đã nạp. */
+const MIN_AMOUNT_THOUSANDS = 10;
+const MAX_AMOUNT_THOUSANDS = 500;
+const TRANSFER_TIMEOUT_MS = 60_000;
 /** Token tự ký chỉ cần sống hết một lần chạy. */
 const TOKEN_TTL_SECONDS = 30 * 60;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -251,6 +265,247 @@ export async function assertBackendUp(config: LoadConfig): Promise<void> {
   if (status !== 200) throw new Error(`${url} trả HTTP ${status}`);
 }
 
+/**
+ * cross: chuyển chéo giữa các user gửi thường. hot: nhiều user cùng chuyển vào
+ * một tài khoản. insufficient: user ít tiền chuyển, phần lớn failed.
+ */
+export type TransferScenario = 'cross' | 'hot' | 'insufficient';
+
+export interface PlannedTransfer {
+  index: number;
+  scenario: TransferScenario;
+  token: string;
+  fromAccountId: string;
+  fromAccountNumber: string;
+  toAccountNumber: string;
+  amount: string;
+}
+
+export interface TransferResult {
+  index: number;
+  scenario: TransferScenario;
+  fromAccountNumber: string;
+  toAccountNumber: string;
+  amount: string;
+  /** null khi không nhận được response (lỗi mạng, timeout). */
+  httpStatus: number | null;
+  /** OK khi 201, mã lỗi của API, TIMEOUT, hoặc NETWORK_ERROR:<mã gốc>. */
+  code: string;
+  transactionId: string | null;
+  /** Thời điểm gửi tính từ lúc bắt đầu bắn, để thấy các lệnh có thật sự đi cùng lúc. */
+  startOffsetMs: number;
+  latencyMs: number;
+}
+
+function amountCents(amount: string): bigint {
+  const [whole, fraction = ''] = amount.split('.');
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+}
+
+/** Số giao dịch completed, failed phải có trong DB nếu hệ thống đúng. */
+export function expectedOutcome(accounts: LoadAccount[]) {
+  const senders = accounts.filter((a) => a.group === 'sender').length;
+  const lows = accounts.filter((a) => a.group === 'low-balance').length;
+  const lowSuccesses = Number(
+    amountCents(LOW_BALANCE_DEPOSIT) / amountCents(LOW_BALANCE_AMOUNT),
+  );
+  return {
+    completed: senders * TRANSFERS_PER_SENDER + lows * lowSuccesses,
+    failed: lows * (TRANSFERS_PER_SENDER - lowSuccesses),
+  };
+}
+
+/**
+ * Sinh 1.000 lệnh rồi xáo thứ tự để ba kịch bản đan xen khi bắn.
+ * Không ai chuyển vào tài khoản ít tiền, nên số lệnh failed biết trước được.
+ */
+export function buildTransferPlan(
+  accounts: LoadAccount[],
+  rng: () => number = Math.random,
+): PlannedTransfer[] {
+  const senders = accounts.filter((a) => a.group === 'sender');
+  const lows = accounts.filter((a) => a.group === 'low-balance');
+  const hot = accounts.find((a) => a.group === 'hot');
+  if (!hot) throw new Error('Thiếu tài khoản nhận nóng');
+  if (senders.length % 2 !== 0) {
+    throw new Error('Số user gửi thường phải chẵn để ghép cặp');
+  }
+
+  const pick = <T>(items: T[]) => items[Math.floor(rng() * items.length)];
+  const randomAmount = () => {
+    const span = MAX_AMOUNT_THOUSANDS - MIN_AMOUNT_THOUSANDS + 1;
+    return `${(MIN_AMOUNT_THOUSANDS + Math.floor(rng() * span)) * 1000}.00`;
+  };
+  const plan: Omit<PlannedTransfer, 'index'>[] = [];
+  const add = (
+    scenario: TransferScenario,
+    from: LoadAccount,
+    to: LoadAccount,
+    amount: string,
+  ) => {
+    if (!from.token) throw new Error(`${from.accountNumber} không có token`);
+    plan.push({
+      scenario,
+      token: from.token,
+      fromAccountId: from.accountId,
+      fromAccountNumber: from.accountNumber,
+      toAccountNumber: to.accountNumber,
+      amount,
+    });
+  };
+
+  senders.forEach((from, i) => {
+    // Cặp (0,1), (2,3), ...
+    const partner = senders[i ^ 1];
+    const others = senders.filter((a) => a !== from);
+    for (let k = 0; k < TRANSFERS_PER_SENDER; k++) {
+      if (k < HOT_TRANSFERS_PER_SENDER) {
+        add('hot', from, hot, randomAmount());
+      } else if (k < HOT_TRANSFERS_PER_SENDER + PARTNER_TRANSFERS_PER_SENDER) {
+        add('cross', from, partner, randomAmount());
+      } else {
+        add('cross', from, pick(others), randomAmount());
+      }
+    }
+  });
+  for (const from of lows) {
+    for (let k = 0; k < TRANSFERS_PER_SENDER; k++) {
+      add('insufficient', from, pick(senders), LOW_BALANCE_AMOUNT);
+    }
+  }
+
+  // Fisher-Yates
+  for (let i = plan.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [plan[i], plan[j]] = [plan[j], plan[i]];
+  }
+  return plan.map((transfer, index) => ({ index, ...transfer }));
+}
+
+/**
+ * Bắn mọi lệnh cùng lúc. Request dựng sẵn trước khi bấm giờ, vòng map gọi fetch
+ * liền một mạch, không chờ response. Thời điểm từng lệnh rời client ghi ở startOffsetMs.
+ */
+export async function fireTransfers(
+  config: LoadConfig,
+  plan: PlannedTransfer[],
+): Promise<{ results: TransferResult[]; durationMs: number }> {
+  const url = `${config.baseUrl}/api/transactions/transfer`;
+  const prepared = plan.map((transfer) => ({
+    transfer,
+    init: {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${transfer.token}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': randomUUID(),
+      },
+      body: JSON.stringify({
+        fromAccountId: transfer.fromAccountId,
+        toAccountNumber: transfer.toAccountNumber,
+        amount: transfer.amount,
+        description: `LOADTEST ${config.runId}`,
+      }),
+    } satisfies RequestInit,
+  }));
+
+  const burstStart = performance.now();
+  const results = await Promise.all(
+    prepared.map(async ({ transfer, init }): Promise<TransferResult> => {
+      const started = performance.now();
+      let httpStatus: number | null = null;
+      let code: string;
+      let transactionId: string | null = null;
+      try {
+        const res = await fetch(url, {
+          ...init,
+          signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS),
+        });
+        httpStatus = res.status;
+        const body = (await res.json().catch(() => null)) as {
+          code?: string;
+          transaction?: { id?: string };
+        } | null;
+        code = res.status === 201 ? 'OK' : (body?.code ?? `HTTP_${res.status}`);
+        transactionId = body?.transaction?.id ?? null;
+      } catch (err) {
+        // Giữ mã gốc (ECONNRESET, UND_ERR_SOCKET, ...) để biết lỗi ở client hay server
+        const cause = (err as { cause?: { code?: string } }).cause;
+        code =
+          err instanceof Error && err.name === 'TimeoutError'
+            ? 'TIMEOUT'
+            : `NETWORK_ERROR:${cause?.code ?? 'UNKNOWN'}`;
+      }
+      return {
+        index: transfer.index,
+        scenario: transfer.scenario,
+        fromAccountNumber: transfer.fromAccountNumber,
+        toAccountNumber: transfer.toAccountNumber,
+        amount: transfer.amount,
+        httpStatus,
+        code,
+        transactionId,
+        startOffsetMs: started - burstStart,
+        latencyMs: performance.now() - started,
+      };
+    }),
+  );
+  return { results, durationMs: performance.now() - burstStart };
+}
+
+export function countByCode(results: TransferResult[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { code } of results) counts[code] = (counts[code] ?? 0) + 1;
+  return counts;
+}
+
+const CSV_COLUMNS = [
+  'index',
+  'scenario',
+  'fromAccountNumber',
+  'toAccountNumber',
+  'amount',
+  'httpStatus',
+  'code',
+  'transactionId',
+  'startOffsetMs',
+  'latencyMs',
+] as const satisfies readonly (keyof TransferResult)[];
+
+function csvField(value: string | number | null): string {
+  if (value === null) return '';
+  const s = typeof value === 'number' ? value.toFixed(2) : value;
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Mỗi lệnh một dòng, sắp theo index. Số thực (ms) làm tròn 2 chữ số. */
+export function toCsv(results: TransferResult[]): string {
+  const rows = [...results]
+    .sort((a, b) => a.index - b.index)
+    .map((r) =>
+      CSV_COLUMNS.map((column) =>
+        // index, httpStatus là số nguyên, không thêm .00
+        column === 'index' || column === 'httpStatus'
+          ? csvField(r[column] === null ? null : String(r[column]))
+          : csvField(r[column]),
+      ).join(','),
+    );
+  return [CSV_COLUMNS.join(','), ...rows].join('\n') + '\n';
+}
+
+/** Ghi vào LOAD_RESULTS_DIR (mặc định load-results/ ở thư mục đang chạy), trả đường dẫn file. */
+async function writeResultFile(
+  runId: string,
+  extension: string,
+  content: string,
+): Promise<string> {
+  const dir = resolve(process.env.LOAD_RESULTS_DIR ?? 'load-results');
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, `${runId}.${extension}`);
+  await writeFile(path, content, 'utf8');
+  return path;
+}
+
 async function main() {
   loadEnv({ path: ['.env', '../.env'], quiet: true });
   const config = loadConfig();
@@ -264,6 +519,14 @@ async function main() {
     await depositAll(config, await findOperatorToken(client, config), accounts);
     console.log(
       `[${config.runId}] Đã tạo ${accounts.length} tài khoản và nạp tiền qua ${config.baseUrl}`,
+    );
+
+    const plan = buildTransferPlan(accounts);
+    const { results, durationMs } = await fireTransfers(config, plan);
+    const csvPath = await writeResultFile(config.runId, 'csv', toCsv(results));
+    console.log(
+      `[${config.runId}] Đã gửi ${results.length} lệnh trong ${durationMs.toFixed(0)} ms, ` +
+        `theo mã: ${JSON.stringify(countByCode(results))}. Kết quả từng lệnh: ${csvPath}`,
     );
   } finally {
     await client.end();
