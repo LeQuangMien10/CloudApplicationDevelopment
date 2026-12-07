@@ -26,7 +26,10 @@ import { OtpModule } from './otp.module.js';
     TypeOrmModule.forFeature([LoginAttempt]),
     // F9: rate limit đăng nhập theo IP. F11: register dùng chung track otp-ip
     // (route tách track bằng @SkipThrottle trong auth.controller.ts)
-    ThrottlerModule.forRoot([RATE_LIMIT_TRACKS.loginIp, RATE_LIMIT_TRACKS.otpIp]),
+    ThrottlerModule.forRoot([
+      RATE_LIMIT_TRACKS.loginIp,
+      RATE_LIMIT_TRACKS.otpIp,
+    ]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

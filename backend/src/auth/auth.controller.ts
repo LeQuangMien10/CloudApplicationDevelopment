@@ -34,15 +34,22 @@ export class AuthController {
   // không đếm vào ngưỡng đăng nhập (và ngược lại ở login)
   @SkipThrottle({ 'login-ip': true })
   @ApiOperation({
-    summary: 'Đăng ký khách hàng bằng SĐT kèm mã OTP, tự tạo 1 tài khoản VND số dư 0',
+    summary:
+      'Đăng ký khách hàng bằng SĐT kèm mã OTP, tự tạo 1 tài khoản VND số dư 0',
   })
   @ApiResponse({ status: 201, type: RegisterResponseDto })
-  @ApiResponse({ status: 400, description: 'VALIDATION_ERROR hoặc OTP_INVALID' })
+  @ApiResponse({
+    status: 400,
+    description: 'VALIDATION_ERROR hoặc OTP_INVALID',
+  })
   @ApiResponse({
     status: 423,
     description: 'OTP_ATTEMPTS_EXCEEDED: nhập sai mã đủ 5 lần, phải xin mã mới',
   })
-  @ApiResponse({ status: 409, description: 'PHONE_ALREADY_EXISTS hoặc EMAIL_ALREADY_EXISTS' })
+  @ApiResponse({
+    status: 409,
+    description: 'PHONE_ALREADY_EXISTS hoặc EMAIL_ALREADY_EXISTS',
+  })
   @ApiResponse({
     status: 429,
     description:

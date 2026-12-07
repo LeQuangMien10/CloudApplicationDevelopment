@@ -8,9 +8,7 @@ const VALID_PHONE = /^84\d{9}$/;
  */
 export function normalizePhone(raw: string): string | null {
   const trimmed = raw.trim();
-  const digits = trimmed
-    .replace(/^\+/, '')
-    .replace(/\D+/g, '');
+  const digits = trimmed.replace(/^\+/, '').replace(/\D+/g, '');
   const normalized = digits.startsWith('0') ? `84${digits.slice(1)}` : digits;
   return VALID_PHONE.test(normalized) ? normalized : null;
 }
