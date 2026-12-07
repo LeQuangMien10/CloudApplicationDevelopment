@@ -39,23 +39,25 @@ describe('Bảo trì có vết audit (e2e, chạy bằng owner)', () => {
       scope: 'audit',
       reason: 'e2e kiểm tra vết audit',
       file: 'ops.sql',
+      fileSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
   });
 
-  it('SQL lỗi -> rollback toàn bộ, không để lại vết audit cho đợt bảo trì thất bại', async () => {
+  it('SQL lỗi giữa chừng -> rollback toàn bộ: dữ liệu giữ nguyên, không để lại vết audit', async () => {
     const operator = `e2e-maint-fail-${Date.now()}`;
-    const before = await owner.query(
-      `SELECT count(*)::int AS c FROM audit_logs WHERE action = 'ledger_maintenance_used'
-       AND metadata->>'operator' = $1`,
-      [operator],
+    // lấy một dòng sổ cái thật, sửa giá trị rồi gây lỗi — sau rollback dòng phải nguyên vẹn
+    const rows = await owner.query(
+      `SELECT id, amount::text AS amount FROM ledger_entries ORDER BY id LIMIT 1`,
     );
+    const target = rows[0];
+    expect(target).toBeTruthy();
 
     await expect(
       runMaintenance(
         {
           scope: 'ledger',
           file: 'bad.sql',
-          sql: 'UPDATE ledger_entries SET amount = amount; SELECT 1/0;',
+          sql: `UPDATE ledger_entries SET amount = 999999999.99 WHERE id = '${target.id}'; SELECT 1/0;`,
           reason: 'e2e rollback',
           operator,
         },
@@ -63,11 +65,17 @@ describe('Bảo trì có vết audit (e2e, chạy bằng owner)', () => {
       ),
     ).rejects.toThrow();
 
+    const afterRows = await owner.query(
+      `SELECT amount::text AS amount FROM ledger_entries WHERE id = $1`,
+      [target.id],
+    );
+    expect(afterRows[0].amount).toBe(target.amount);
+
     const after = await owner.query(
       `SELECT count(*)::int AS c FROM audit_logs WHERE action = 'ledger_maintenance_used'
        AND metadata->>'operator' = $1`,
       [operator],
     );
-    expect(after[0].c).toBe(before[0].c);
+    expect(after[0].c).toBe(0);
   });
 });

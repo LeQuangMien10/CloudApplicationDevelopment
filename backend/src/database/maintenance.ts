@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -32,6 +33,19 @@ const ACTION: Record<MaintenanceScope, AuditAction> = {
   audit: AuditAction.AUDIT_MAINTENANCE_USED,
 };
 
+/** Bỏ comment để từ khóa trong comment không bị coi là lệnh. */
+function stripSqlComments(sql: string): string {
+  return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
+}
+
+/**
+ * Lệnh điều khiển transaction chỉ bị chặn khi đứng ĐẦU câu lệnh: `END` phải
+ * được chặn (PostgreSQL coi END = COMMIT) nhưng `CASE ... END` thì không —
+ * END nằm giữa câu lệnh. Chặn nhầm thì script báo lỗi, người chạy sửa file.
+ */
+const TRANSACTION_CONTROL =
+  /(^|;)\s*(?:begin|start\s+transaction|commit|end|abort|rollback|savepoint|release|prepare\s+transaction)\b/i;
+
 /**
  * Chạy một đợt bảo trì sổ cái / audit log (F-threat-model risk 4): trong MỘT
  * transaction — bật chế độ bảo trì (set_config, sống tới hết transaction),
@@ -53,13 +67,15 @@ export async function runMaintenance(
     );
   }
 
-  // Chặn transaction control trong file: COMMIT/ROLLBACK giữa file sẽ commit
-  // hoặc hủy phần trước mà không có vết audit — phá bảo chứng "một transaction,
-  // log và SQL commit cùng nhau". Toàn bộ file phải nằm trong transaction của
-  // script; commit cuối do script tự thực hiện.
-  if (/\b(?:commit|rollback)\b/i.test(options.sql)) {
+  // Chặn lệnh điều khiển transaction trong file: COMMIT (hoặc END) giữa file
+  // sẽ commit phần trước mà không có vết audit — phá bảo chứng "một
+  // transaction, log và SQL commit cùng nhau". Toàn bộ file phải nằm trong
+  // transaction của script; commit cuối do script tự thực hiện. Strip comment
+  // trước khi kiểm; literal chứa "; END;" (vd. trong chuỗi string) sẽ bị chặn
+  // nhầm — hướng an toàn, người chạy sửa file rồi chạy lại.
+  if (TRANSACTION_CONTROL.test(stripSqlComments(options.sql))) {
     throw new Error(
-      'File bảo trì không được chứa COMMIT/ROLLBACK — toàn bộ SQL phải commit cùng vết audit trong transaction của script',
+      'File bảo trì không được chứa lệnh điều khiển transaction (BEGIN/START TRANSACTION/COMMIT/END/ABORT/ROLLBACK/SAVEPOINT/RELEASE/PREPARE TRANSACTION) — toàn bộ SQL phải commit cùng vết audit trong transaction của script',
     );
   }
 
@@ -80,36 +96,55 @@ export async function runMaintenance(
         operator: options.operator,
         reason: options.reason,
         file: options.file,
+        // checksum nội dung SQL đã chạy — file sửa sau đó thì vết vẫn còn nói được đã chạy gì
+        fileSha256: createHash('sha256').update(options.sql).digest('hex'),
       },
     });
   });
   return { ok: true };
 }
 
-/** CLI entry: npx db:maintenance -- --scope ledger --file ops.sql --reason ... --operator ... */
-async function main() {
-  const args = process.argv.slice(2);
+/** Đọc tham số CLI. Giá trị bắt đầu bằng `--` nghĩa là thiếu giá trị sau một flag. */
+export function parseMaintenanceArgs(args: string[]): MaintenanceOptions {
   const read = (flag: string): string | undefined => {
     const i = args.indexOf(flag);
     return i >= 0 ? args[i + 1] : undefined;
   };
 
-  const options: MaintenanceOptions = {
-    scope: read('--scope') as MaintenanceScope,
-    file: read('--file') ?? '',
-    reason: read('--reason') ?? '',
-    operator: read('--operator') ?? '',
-    sql: '',
-  };
+  const scope = read('--scope') as MaintenanceScope;
+  const file = read('--file') ?? '';
+  const reason = read('--reason') ?? '';
+  const operator = read('--operator') ?? '';
 
   if (
-    (options.scope !== 'ledger' && options.scope !== 'audit') ||
-    !options.file ||
-    !options.reason ||
-    !options.operator
+    (scope !== 'ledger' && scope !== 'audit') ||
+    !file ||
+    !reason ||
+    !operator
   ) {
-    Logger.error(
+    throw new Error(
       'Thiếu tham số. Cần: --scope ledger|audit --file <file.sql> --reason "..." --operator "..."',
+    );
+  }
+
+  const flagLike = [file, reason, operator].find((v) => v.startsWith('--'));
+  if (flagLike) {
+    throw new Error(
+      `Giá trị tham số không được bắt đầu bằng -- (nhận: "${flagLike}") — kiểm tra lại có flag nào thiếu giá trị`,
+    );
+  }
+
+  return { scope, file, reason, operator, sql: '' };
+}
+
+/** CLI entry: npx db:maintenance -- --scope ledger --file ops.sql --reason ... --operator ... */
+async function main() {
+  let options: MaintenanceOptions;
+  try {
+    options = parseMaintenanceArgs(process.argv.slice(2));
+  } catch (err) {
+    Logger.error(
+      err instanceof Error ? err.message : String(err),
       'Maintenance',
     );
     process.exitCode = 1;

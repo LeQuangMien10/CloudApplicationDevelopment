@@ -45,7 +45,9 @@ describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
 
   function post(path: string, token?: string, body?: Record<string, unknown>) {
     const req = request(app.getHttpServer()).post(path);
-    return token ? req.set('Authorization', `Bearer ${token}`) : req.send(body ?? {});
+    return token
+      ? req.set('Authorization', `Bearer ${token}`)
+      : req.send(body ?? {});
   }
 
   it('POST /reconciliation/run: customer và operator 403 (auditor/admin đã phủ ở reconciliation.e2e)', async () => {
@@ -93,6 +95,55 @@ describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
     );
     expect(res.body.code).toBe('TRANSACTION_NOT_FOUND');
     await get(`/api/transactions/${txId}`, tokens.customer).expect(200);
+  });
+
+  it('POST /transactions/transfer: operator không có tài khoản nguồn -> 404 SENDER_ACCOUNT_NOT_FOUND', async () => {
+    const me = await get('/api/accounts/me', tokens.customer).expect(200);
+
+    const res = await request(app.getHttpServer())
+      .post('/api/transactions/transfer')
+      .set('Authorization', `Bearer ${tokens.operator}`)
+      .set('Idempotency-Key', `role-matrix-op-${Date.now()}`)
+      .send({
+        fromAccountId: me.body[0].id,
+        toAccountNumber: '100000000002',
+        amount: '50000.00',
+      })
+      .expect(404);
+    expect(res.body.code).toBe('SENDER_ACCOUNT_NOT_FOUND');
+  });
+
+  it('GET /transactions/:id với admin: giao dịch khách-khách 404, giao dịch nạp (quỹ là bên gửi) 200', async () => {
+    // tạo giao dịch khách-khách: An chuyển sang tài khoản customer thứ hai (seed)
+    const me = await get('/api/accounts/me', tokens.customer).expect(200);
+    const transfer = await request(app.getHttpServer())
+      .post('/api/transactions/transfer')
+      .set('Authorization', `Bearer ${tokens.customer}`)
+      .set('Idempotency-Key', `role-matrix-tx-${Date.now()}`)
+      .send({
+        fromAccountId: me.body[0].id,
+        toAccountNumber: '100000000002',
+        amount: '50000.00',
+      })
+      .expect(201);
+    const customerTxId = transfer.body.transaction.id as string;
+    expect(customerTxId).toBeTruthy();
+
+    // admin không phải bên nào của giao dịch khách-khách -> 404
+    const adminRes = await get(
+      `/api/transactions/${customerTxId}`,
+      tokens.admin,
+    ).expect(404);
+    expect(adminRes.body.code).toBe('TRANSACTION_NOT_FOUND');
+
+    // giao dịch nạp: quỹ 000000000000 (admin sở hữu) là bên gửi -> admin xem được
+    const adminList = await get('/api/transactions', tokens.admin).expect(200);
+    const depositTx = adminList.body.transactions.find(
+      (t: { fromAccount?: { accountNumber?: string } }) =>
+        t.fromAccount?.accountNumber === '000000000000',
+    );
+    expect(depositTx).toBeTruthy();
+    await get(`/api/transactions/${depositTx.id}`, tokens.admin).expect(200);
   });
 
   it('tra cứu staff: operator thấy số dư, auditor không (GET /operator/accounts?accountNumber=)', async () => {
