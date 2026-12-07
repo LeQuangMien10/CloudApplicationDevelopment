@@ -15,7 +15,7 @@
 | F8 | Màn hình Operator, Auditor | TV4 | 8 | Chưa làm |
 | F9 | Rate limit, khóa đăng nhập | TV2 | 9 | Chưa làm |
 | F10 | Threat model | TV2, TV5 | 9 | Chưa làm |
-| | Test 1.000 lệnh đồng thời | TV3 | 10 | Chưa làm |
+| | Test 1.000 lệnh đồng thời | TV3 | 10 | Đang review (`feat/concurrent-transfer-test`): `npm run load:concurrent`, 8 kiểm tra nhất quán đạt, không có deadlock. Kết quả thô (CSV, JSON) gửi TV1. Xem [backend/README.md](../../backend/README.md#test-chuyển-tiền-đồng-thời) |
 | | Phân tích kết quả load test | TV1 | 10 | Chưa làm |
 | | Dữ liệu giả lập cho AI | TV3 | 11 | Xong: `ai/data/generate.py` (#36), nạp CSV vào DB và e2e so khớp Python với SQL (#37) |
 | | Isolation Forest, dịch vụ chấm điểm | TV1, TV3 | 11 | Đang làm (`feat/ai-scoring-service`): đặc trưng offline khớp SQL của F6, dịch vụ `/score` chạy với model tạm, image và job CI. Chờ dữ liệu giả lập để huấn luyện model thật. Xem [ai/README.md](../../ai/README.md) |
