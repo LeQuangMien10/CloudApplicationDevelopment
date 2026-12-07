@@ -38,6 +38,6 @@ Mất gì, rủi ro gì.
 | [005](005-so-cai-kep.md) | Sổ cái kép kèm cột số dư, bảo vệ ở tầng DB | Đã chốt | TV1, TV3 |
 | [006](006-deploy-ec2-docker-compose.md) | Deploy lên một máy EC2 chạy docker compose | Chờ TV5 bổ sung | TV1, TV5 |
 | [007](007-outbox-postgresql.md) | Hàng đợi bằng bảng outbox trong PostgreSQL | Đã chốt | TV1, TV3 |
-| 008 | Phát hiện bất thường bằng luật kết hợp Isolation Forest, không dùng LLM | Viết ở tuần 11 | TV1 |
+| [008](008-luat-ket-hop-isolation-forest.md) | Phát hiện bất thường bằng luật kết hợp Isolation Forest, không dùng LLM | Đề xuất | TV1 |
 
 Đặt tên file `NNN-ten-ngan.md`. Quyết định thay đổi thì viết ADR mới, ADR cũ đổi trạng thái thành "Thay thế bởi ADR-xxx".

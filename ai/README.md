@@ -9,12 +9,15 @@ Spec ở [docs/phase2/ai.md](../docs/phase2/ai.md). Thư mục này có phần c
 | 1 | Sinh dữ liệu giả lập | Xong `data/generate.py`, xem bên dưới |
 | 1b | Nạp CSV vào DB, e2e so khớp | Xong: `backend/test/support/load-ai-csv.ts`, `backend/test/ai-feature-parity.e2e-spec.ts` |
 | 2 | Đặc trưng offline, kiểm tra khớp với SQL | Xong `features.py` và fixture. Kiểm tra khớp chạy tự động trong e2e của backend, xem bên dưới |
-| 3 | Huấn luyện, chọn ngưỡng | Code xong (`train.py --features`). Chờ dữ liệu bước 1 để chạy |
-| 4 | Dịch vụ chấm điểm, Dockerfile, job CI | Xong, đang chạy với **model tạm** |
+| 3 | Huấn luyện, chọn ngưỡng | Xong: `train.py --features`, ngưỡng tính trên giao dịch bình thường mà luật không bắt |
+| 4 | Dịch vụ chấm điểm, Dockerfile, job CI | Xong, image huấn luyện model `if-2026.12.1` trên dữ liệu giả lập seed 42 lúc build |
 | 5 | Worker gọi dịch vụ, bộ ngắt mạch, ghi `ML_ANOMALY` | Xong: `HttpFraudScorer` trong `backend/src/fraud/fraud-scorer.ts`, e2e `backend/test/fraud-scoring.e2e-spec.ts` |
-| 7, 8 | Đánh giá, ADR 008 | Chờ bước 3. `rules.py` cho cấu hình A đã có |
+| 6 | Service `scoring` trong docker compose | Xong (#44): `docker compose up -d --build` chạy kèm `scoring` |
+| 7, 8 | Đánh giá, ADR 008 | Xong: `evaluate.py`, [ai-danh-gia.md](../docs/phase2/ai-danh-gia.md), [ADR 008](../docs/adr/008-luat-ket-hop-isolation-forest.md) |
 
-**Model tạm** (`modelVersion = "if-dev"`): huấn luyện trên đặc trưng tổng hợp ngẫu nhiên, không có nhãn, ngưỡng đặt để 0,5% dòng huấn luyện bị gắn cờ. Chỉ để dựng và kiểm thử dịch vụ, worker và docker compose. Kết quả chấm của model này không có ý nghĩa. Khi có `data/generate.py`, Dockerfile đổi sang huấn luyện trên dữ liệu giả lập.
+**Model trong image** (`if-2026.12.1`): Dockerfile sinh dữ liệu giả lập seed 42, tính đặc trưng rồi huấn luyện, khoảng 9 giây. Cùng seed và cùng phiên bản thư viện thì ra đúng model đó, ngưỡng 0,5614.
+
+**Model tạm** (`train.py --dev`, `modelVersion = "if-dev"`): huấn luyện trên đặc trưng tổng hợp ngẫu nhiên, không có nhãn. Chỉ còn dùng trong test, kết quả chấm không có ý nghĩa.
 
 ## Chạy trên máy
 
@@ -35,7 +38,11 @@ Sinh dữ liệu giả lập, tính đặc trưng rồi huấn luyện:
 python data/generate.py --seed 42 --accounts 1000 --days 60 --out data/out
 python features.py --data data/out --out data/out/features.csv
 python train.py --features data/out/features.csv --data-seed 42 --out model
+python evaluate.py --features data/out/features.csv --data-seed 42 --out data/out/evaluation.json
 ```
+
+- `train.py` chọn ngưỡng trên 5 ngày cuối của phần huấn luyện, chỉ tính giao dịch bình thường mà luật không bắt (ai.md mục 6). In ra số cảnh báo sai thêm và số bất thường model bắt được trên 5 ngày đó.
+- `evaluate.py` huấn luyện lại rồi đo 3 cấu hình A, B, C trên 15 ngày cuối, ở nhiều mức cảnh báo sai, kèm AUC theo loại. Kết quả và cách đọc ở [ai-danh-gia.md](../docs/phase2/ai-danh-gia.md).
 
 **Dữ liệu giả lập** (ai.md mục 3), tham số mặc định:
 - Khoảng 49.000 giao dịch, khoảng 3% `failed` do thiếu số dư, khoảng 2% bất thường có đủ 7 loại. Chạy mất vài giây.
@@ -56,9 +63,9 @@ curl localhost:8000/health
 - `score` luôn trong khoảng 0 đến 1.
 - Không có trang `/docs`. Container chạy bằng user không phải root, có healthcheck.
 
-**Số đo trên máy dev** (Windows, Docker Desktop, model tạm), 1.000 lần gọi liên tiếp từ máy vào container:
-- p50 10 ms, p95 13,6 ms. Còn xa timeout 300 ms của worker.
-- RAM của container khoảng 100 MB. Image khoảng 570 MB, phần lớn là numpy, scipy, scikit-learn.
+**Số đo trên máy dev** (Windows, Docker Desktop, model `if-2026.12.1`), 1.000 lần gọi liên tiếp từ máy vào container với đặc trưng lấy từ dữ liệu giả lập:
+- p50 14,3 ms, p95 20,1 ms, p99 23,9 ms. Còn xa timeout 300 ms của worker.
+- RAM của container khoảng 98 MB. Image khoảng 570 MB, phần lớn là numpy, scipy, scikit-learn.
 
 ## Kiểm tra khớp Python và SQL (ai.md mục 4)
 
@@ -69,13 +76,14 @@ Kịch bản ở `tests/fixtures/build_fixture.py`, gồm các trường hợp b
 - Giao dịch cùng thời điểm không tính cho nhau.
 - Giao dịch `failed` chỉ tính vào `tx_count_*`. Có ca riêng để thấy nếu lỡ tính `failed` vào `is_new_payee`, `recipient_fan_in_24h` hay `sender_fan_in_24h`.
 - Giờ 23 và 0 theo giờ Việt Nam, kể cả `16:59:59.999999Z` sát mốc đổi ngày.
+- Cặp T24, T25 lệch biên khung 5 phút dưới 1 ms: cắt `created_at` xuống mili giây thì T24 rơi đúng mốc đầu khung và bị đếm. Đây là ca bắt lỗi nếu hàm nạp lỡ đổi `created_at` qua `Date` của JS.
 - Tài khoản chưa có lịch sử.
 
 Sửa kịch bản thì chạy lại `python tests/fixtures/build_fixture.py`.
 
 Đã đối chiếu tay: nạp fixture vào PostgreSQL trong một transaction rồi rollback, chạy đúng câu SQL của `FraudFeaturesService`. Kết quả: 21/21 giao dịch khớp, sai lệch lớn nhất 1,4e-14.
 
-**Chạy tự động (bước 1b):** `backend/test/ai-feature-parity.e2e-spec.ts` nạp bộ fixture bằng `backend/test/support/load-ai-csv.ts` trong một transaction rồi rollback, gọi `FraudFeaturesService.compute` cho 21 giao dịch completed và so với `features_expected.csv`. Chạy trong `npm run test:e2e` của backend, nên CI tự kiểm tra mỗi khi sửa câu SQL, `features.py` hoặc fixture. Sửa fixture thì phải commit lại cả `features_expected.csv`.
+**Chạy tự động (bước 1b):** `backend/test/ai-feature-parity.e2e-spec.ts` nạp bộ fixture bằng `backend/test/support/load-ai-csv.ts` trong một transaction rồi rollback, gọi `FraudFeaturesService.compute` cho 23 giao dịch completed và so với `features_expected.csv`. Chạy trong `npm run test:e2e` của backend, nên CI tự kiểm tra mỗi khi sửa câu SQL, `features.py` hoặc fixture. Sửa fixture thì phải commit lại cả `features_expected.csv`.
 
 Python đọc thẳng từ CSV, còn SQL đọc từ các bảng, nên hàm nạp giữ đúng:
 - `accounts.created_at` bằng `opened_at`, cho `account_age_days`.
@@ -87,7 +95,7 @@ e2e còn nạp thêm hai giao dịch `deposit` vào và ra khỏi tài khoản g
 ## Cho bước 5 và 6
 
 **Worker (TV3):**
-- Trong docker compose đặt `SCORING_URL=http://scoring:8000`. Trước khi có compose, chạy container như trên rồi đặt `SCORING_URL=http://localhost:8000`.
+- Trong docker compose, `SCORING_URL` để trống thì worker mặc định gọi `http://scoring:8000`. Chạy worker trên máy bằng npm thì chạy container như trên rồi đặt `SCORING_URL=http://localhost:8000`.
 - Body của `POST /score` có **đúng 12 trường**, tên theo `FRAUD_FEATURE_NAMES`, giá trị là số trong JSON. Ví dụ request, response ở [ai.md mục 7](../docs/phase2/ai.md).
   - Gửi thêm trường khác, ví dụ `transactionId` hay `completedCount30d`, thì nhận `422`.
   - Số gửi dạng chuỗi cũng bị `422`. Driver `pg` của Node trả `bigint` và `numeric` dạng chuỗi, mà `count(*)` là `bigint`. Câu SQL của `FraudFeaturesService` đúng nhờ các phép ép `::int`, bỏ một phép ép là mọi sự kiện đều `422`.

@@ -8,12 +8,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
-COPY features.py model.py train.py ./
+COPY features.py model.py rules.py train.py ./
+COPY data/generate.py ./data/
 COPY service ./service
-# Model huấn luyện lúc build, không commit vào repo (ai.md mục 6).
-# Tạm thời: model tạm trên đặc trưng tổng hợp. Khi có ai/data/generate.py thì đổi thành
-# sinh dữ liệu với seed cố định, tính đặc trưng, rồi train.py --features.
-RUN python train.py --dev --out "$MODEL_DIR"
+# Model huấn luyện lúc build, không commit vào repo (ai.md mục 6): sinh dữ liệu giả lập với seed
+# cố định, tính đặc trưng, huấn luyện. Cùng seed và cùng phiên bản thư viện thì ra đúng model đó.
+# Dữ liệu chỉ dùng trong bước này, xóa ngay để image không mang theo gần 20 MB CSV.
+ARG DATA_SEED=42
+ARG MODEL_VERSION=if-2026.12.1
+RUN python data/generate.py --seed "$DATA_SEED" --out /tmp/data \
+ && python features.py --data /tmp/data --out /tmp/data/features.csv \
+ && python train.py --features /tmp/data/features.csv --data-seed "$DATA_SEED" \
+      --model-version "$MODEL_VERSION" --out "$MODEL_DIR" \
+ && rm -rf /tmp/data
 RUN useradd --system --uid 10001 scoring
 USER scoring
 EXPOSE 8000
