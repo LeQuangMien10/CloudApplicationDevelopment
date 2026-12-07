@@ -2,14 +2,20 @@ import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { setupApp } from '../src/app.setup.js';
+import {
+  openOwnerDataSource,
+  withLedgerMaintenance,
+} from './support/owner-data-source.js';
 
 // Ma trận phân quyền endpoint × vai trò — phủ các cặp chưa có e2e riêng.
 // Toàn bộ hành vi phản ánh CODE THẬT, docs: docs/ma-tran-endpoint-vai-tro.md
 describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
   let app: INestApplication<App>;
   let tokens: Record<string, string>;
+  let owner: DataSource;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -18,6 +24,7 @@ describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
     app = moduleFixture.createNestApplication();
     setupApp(app);
     await app.init();
+    owner = await openOwnerDataSource();
 
     const login = async (identifier: string, password: string) => {
       const res = await request(app.getHttpServer())
@@ -35,6 +42,7 @@ describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
   });
 
   afterAll(async () => {
+    await owner?.destroy();
     await app.close();
   });
 
@@ -110,6 +118,83 @@ describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
       })
       .expect(404);
     expect(res.body.code).toBe('SENDER_ACCOUNT_NOT_FOUND');
+  });
+
+  it('POST /transactions/transfer: admin chuyển từ tài khoản quỹ -> 404 SENDER_ACCOUNT_NOT_FOUND kể cả khi quỹ dương (issue #38)', async () => {
+    const adminMe = await get('/api/accounts/me', tokens.admin).expect(200);
+    const fundId = adminMe.body[0].id as string;
+    const description = `role-matrix-quy-${Date.now()}`;
+    const balanceOf = async (where: string, value: string) =>
+      (
+        (await owner.query(
+          `SELECT id, balance FROM accounts WHERE ${where} = $1`,
+          [value],
+        )) as { id: string; balance: string }[]
+      )[0];
+    const fundBefore = await balanceOf('id', fundId);
+    const recipientBefore = await balanceOf('account_number', '100000000002');
+
+    // Quỹ luôn âm vì chỉ chi ra; cho dương để chắc bị chặn do isSystem,
+    // không phải do INSUFFICIENT_FUNDS
+    await owner.query(`UPDATE accounts SET balance = $1 WHERE id = $2`, [
+      '1000000.00',
+      fundId,
+    ]);
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/api/transactions/transfer')
+        .set('Authorization', `Bearer ${tokens.admin}`)
+        .set('Idempotency-Key', `role-matrix-quy-${Date.now()}`)
+        .send({
+          fromAccountId: fundId,
+          toAccountNumber: '100000000002',
+          amount: '50000.00',
+          description,
+        })
+        .expect(404);
+      expect(res.body.code).toBe('SENDER_ACCOUNT_NOT_FOUND');
+      expect(res.body.message).toBe('Không tìm thấy tài khoản người gửi');
+
+      expect((await balanceOf('id', fundId)).balance).toBe('1000000.00');
+      expect((await balanceOf('account_number', '100000000002')).balance).toBe(
+        recipientBefore.balance,
+      );
+      // Không lưu cả giao dịch failed
+      const rows = (await owner.query(
+        `SELECT count(*)::int AS n FROM transactions WHERE description = $1`,
+        [description],
+      )) as { n: number }[];
+      expect(rows[0].n).toBe(0);
+    } finally {
+      // Trả quỹ về số dư cũ. Nếu lỗi tái diễn và tiền đã ra khỏi quỹ thì xóa
+      // giao dịch đó và trả số dư bên nhận, để đối soát không lệch
+      await withLedgerMaintenance(owner, async (manager) => {
+        const txIds = `SELECT id FROM transactions WHERE description = $1`;
+        await manager.query(
+          `DELETE FROM idempotency_keys WHERE transaction_id IN (${txIds})`,
+          [description],
+        );
+        await manager.query(
+          `DELETE FROM ledger_entries WHERE transaction_id IN (${txIds})`,
+          [description],
+        );
+        await manager.query(
+          `DELETE FROM outbox_events WHERE payload->>'transactionId' IN (SELECT id::text FROM transactions WHERE description = $1)`,
+          [description],
+        );
+        await manager.query(`DELETE FROM transactions WHERE description = $1`, [
+          description,
+        ]);
+        await manager.query(`UPDATE accounts SET balance = $1 WHERE id = $2`, [
+          fundBefore.balance,
+          fundId,
+        ]);
+        await manager.query(`UPDATE accounts SET balance = $1 WHERE id = $2`, [
+          recipientBefore.balance,
+          recipientBefore.id,
+        ]);
+      });
+    }
   });
 
   it('GET /transactions/:id với admin: giao dịch khách-khách 404, giao dịch nạp (quỹ là bên gửi) 200', async () => {
