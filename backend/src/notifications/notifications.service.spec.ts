@@ -1,4 +1,4 @@
-import { EntityManager } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import {
   Notification,
   NotificationType,
@@ -22,7 +22,10 @@ describe('NotificationsService', () => {
     createQueryBuilder: vi.fn(() => insertBuilder),
     query: vi.fn(),
   };
-  const service = new NotificationsService();
+  // Hàm ghi chỉ dùng manager được truyền vào, không dùng repository
+  const service = new NotificationsService(
+    {} as Repository<Notification>,
+  );
   const em = manager as unknown as EntityManager;
   const createdAt = new Date('2026-12-08T10:00:00.000Z');
 

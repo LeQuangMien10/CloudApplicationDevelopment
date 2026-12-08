@@ -8,6 +8,7 @@ import { RequestIdMiddleware } from './common/middleware/request-id.middleware.j
 import { buildDataSourceOptions } from './database/typeorm.config.js';
 import { FraudModule } from './fraud/fraud.module.js';
 import { HealthController } from './health/health.controller.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { ReconciliationModule } from './reconciliation/reconciliation.module.js';
 import { TransactionsModule } from './transactions/transactions.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -24,6 +25,7 @@ import { UsersModule } from './users/users.module.js';
     TransactionsModule,
     ReconciliationModule,
     FraudModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
 })
