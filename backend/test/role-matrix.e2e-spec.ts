@@ -251,4 +251,33 @@ describe('Ma trận phân quyền endpoint × vai trò (e2e)', () => {
     ).expect(200);
     expect(customerView.body).not.toHaveProperty('balance');
   });
+
+  it('hộp thông báo (F13): chưa đăng nhập 401; staff gọi được, không có thông báo nào', async () => {
+    const notificationId = '00000000-0000-0000-0000-000000000000';
+    await get('/api/notifications').expect(401);
+    await post('/api/notifications/read-all').expect(401);
+    await request(app.getHttpServer())
+      .patch(`/api/notifications/${notificationId}/read`)
+      .expect(401);
+
+    // Staff không có tài khoản nhận tiền; admin sở hữu quỹ nhưng quỹ chỉ là bên gửi
+    for (const role of ['operator', 'auditor', 'admin']) {
+      const list = await get('/api/notifications', tokens[role]).expect(200);
+      expect(list.body).toMatchObject({
+        notifications: [],
+        total: 0,
+        unreadCount: 0,
+      });
+      const readAll = await post(
+        '/api/notifications/read-all',
+        tokens[role],
+      ).expect(200);
+      expect(readAll.body).toEqual({ updated: 0 });
+      const read = await request(app.getHttpServer())
+        .patch(`/api/notifications/${notificationId}/read`)
+        .set('Authorization', `Bearer ${tokens[role]}`)
+        .expect(404);
+      expect(read.body.code).toBe('NOTIFICATION_NOT_FOUND');
+    }
+  });
 });
