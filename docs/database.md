@@ -1,6 +1,6 @@
 # Database (Phase 1)
 
-PostgreSQL 16. Schema tạo bởi các migration trong `backend/src/database/migrations/`: `InitSchema` tạo bảng, `EnforceTransferLedgerIntegrity` và `RestrictLedgerMutation` thêm trigger và phân quyền bảo vệ sổ cái, `AddOperatorAuditorRoles` thêm vai trò operator, auditor (F1 Phase 2), `CreateAuditLogs` tạo bảng audit log (F2), `CreateOutboxEvents` tạo hàng đợi sự kiện cho worker (F5), `CreateReconciliationReports` tạo bảng báo cáo đối soát (F7), `CreateLoginAttempts` tạo bảng đếm lần đăng nhập sai (F9), `CreateFraudFlags` tạo bảng cảnh báo giao dịch bất thường (F6).
+PostgreSQL 16. Schema tạo bởi các migration trong `backend/src/database/migrations/`: `InitSchema` tạo bảng, `EnforceTransferLedgerIntegrity` và `RestrictLedgerMutation` thêm trigger và phân quyền bảo vệ sổ cái, `AddOperatorAuditorRoles` thêm vai trò operator, auditor (F1 Phase 2), `CreateAuditLogs` tạo bảng audit log (F2), `CreateOutboxEvents` tạo hàng đợi sự kiện cho worker (F5), `CreateReconciliationReports` tạo bảng báo cáo đối soát (F7), `CreateLoginAttempts` tạo bảng đếm lần đăng nhập sai (F9), `CreateFraudFlags` tạo bảng cảnh báo giao dịch bất thường (F6), `AddPhoneAndOtpCodes` thêm SĐT và mã OTP (F11), `CreateNotifications` tạo hộp thông báo (F13).
 
 ```mermaid
 erDiagram
@@ -33,7 +33,7 @@ erDiagram
 | `login_attempts` | id, email_norm, ip, success, created_at | Bằng chứng các lần thử đăng nhập để khóa đăng nhập sai nhiều lần (F9). **Chỉ thêm dòng** bằng quyền: `banking_app` chỉ có `SELECT, INSERT`, không cần trigger. Index `(email_norm, created_at DESC)`. Không có FK tới users để vẫn ghi được cả identifier không tồn tại. *Từ F12: cột `email_norm` là khóa của bộ đếm theo tài khoản: SĐT E.164 của user, không có SĐT thì email (chữ thường). Identifier không khớp tài khoản nào thì ghi identifier đã chuẩn hóa. Schema không đổi* |
 | `otp_codes` | id, phone, code_hash, purpose, attempts, consumed_at, expires_at, request_ip, created_at | Mã OTP đăng ký bằng SĐT (F11). Mã lưu bcrypt hash, dùng một lần (`consumed_at`), sai 5 lần thì vô hiệu (`attempts`). `banking_app` có `SELECT, INSERT, UPDATE` (tăng attempts, đánh dấu consumed_at), không có DELETE — dòng cũ vô hại vì mọi truy vấn lọc theo `expires_at`/`consumed_at`. Index `(phone, created_at DESC)` |
 | `fraud_flags` | id, transaction_id, rule_code, score, status, reviewed_by, reviewed_at, note, created_at | Cảnh báo giao dịch bất thường (F6), mỗi luật trúng một dòng. status: open, confirmed, dismissed. Xem chi tiết bên dưới |
-| `notifications` | id, user_id, type, transaction_id, data (jsonb), read_at, created_at | Hộp thông báo (F13, dự kiến). type: `TRANSFER_RECEIVED`, `DEPOSIT_RECEIVED`. Xem chi tiết bên dưới |
+| `notifications` | id, user_id, type, transaction_id, data (jsonb), read_at, created_at | Hộp thông báo (F13). type: `TRANSFER_RECEIVED`, `DEPOSIT_RECEIVED`. Xem chi tiết bên dưới |
 
 ## Quy tắc quan trọng
 
@@ -117,15 +117,15 @@ erDiagram
   - Chưa có dòng sổ cái: chuyển `failed`, `failure_reason = 'PROCESSING_TIMEOUT'`. Idempotency-Key của giao dịch được gán response `422` để gửi lại có câu trả lời dứt khoát. Ghi audit log `transaction_timed_out`. Tất cả trong một transaction.
   - Đã có dòng sổ cái: giữ nguyên, log cảnh báo để kiểm tra tay. Đối soát cũng báo `ledger_on_not_completed`.
   - Worker chạy mỗi `STUCK_SCAN_INTERVAL_MS` (mặc định 5 phút) và ngay khi khởi động. Chạy tay một lần: `node dist/reconciliation/resolve-stuck-transactions.js`, mã thoát 0 khi xong, 2 khi còn giao dịch cần kiểm tra tay, 1 khi lỗi.
-- **Thông báo (TV3, F13, dự kiến, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md)):**
-  - **Ghi trong cùng DB transaction** với chuyển khoản hoặc nạp tiền, ngay trước commit, qua `NotificationsService` nhận `manager`: `INSERT notifications ... ON CONFLICT DO NOTHING` cho người nhận, rồi `SELECT pg_notify('notifications', ...)`. Rollback thì không có dòng thông báo và PostgreSQL không gửi NOTIFY. Giao dịch `failed` và gửi lại cùng `Idempotency-Key` không ghi gì.
+- **Thông báo (TV3, F13, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md)):**
+  - **Ghi trong cùng DB transaction** với chuyển khoản hoặc nạp tiền, ngay trước commit, qua `NotificationsService` nhận `manager`: `notifyReceived()` chạy `INSERT notifications ... ON CONFLICT DO NOTHING RETURNING` cho người nhận rồi `SELECT pg_notify('notifications', ...)`; `publishBalance()` chỉ gửi NOTIFY. Hai hàm đã có, **chuyển khoản và nạp tiền chưa gọi** (PR 3 của F13). Rollback thì không có dòng thông báo và PostgreSQL không gửi NOTIFY. Giao dịch `failed` và gửi lại cùng `Idempotency-Key` không ghi gì.
   - Người nhận có một dòng `TRANSFER_RECEIVED` hoặc `DEPOSIT_RECEIVED`. Người gửi chỉ nhận NOTIFY `balance`, không có dòng trong bảng. Chuyển giữa hai tài khoản của cùng một user cũng không tạo dòng.
   - `UNIQUE (transaction_id, user_id, type)` để ghi lại không tạo thông báo trùng. Khóa ngoại tới `users`, `transactions`.
   - `data` (jsonb): `accountId`, `amount`, `balanceAfter`, `description`, và với chuyển khoản thêm `counterpartyName`, `counterpartyAccountNumber`. Tiền là chuỗi `numeric(18,2)`. Chỉ chứa số dư **của người nhận thông báo**, không bao giờ chứa số dư, email, SĐT của bên kia.
   - Index `(user_id, created_at DESC)` cho danh sách. Partial index `(user_id) WHERE read_at IS NULL` để đếm chưa đọc.
   - **Quyền:** `banking_app` có `SELECT`, `INSERT`, và `UPDATE` **chỉ trên** `read_at`. Lộ credential của app cũng không sửa được nội dung thông báo. Không có `DELETE`, dọn dòng cũ làm sau. Đánh dấu đã đọc dùng `UPDATE ... SET read_at = now() WHERE read_at IS NULL`, không dùng `save()`. Không ghi audit log.
-  - **Kênh NOTIFY `notifications`:** payload là JSON `{ userId, event, data }`, dưới giới hạn 8000 byte của PostgreSQL. `LISTEN/NOTIFY` không cần `GRANT`. Backend giữ **một** kết nối `pg` riêng để `LISTEN`, ngoài pool của TypeORM.
-  - **Dọn dữ liệu test:** `notifications` có khóa ngoại tới `transactions` và `users`. Xóa `notifications` (bằng owner) trước khi xóa giao dịch hay user của test.
+  - **Kênh NOTIFY `notifications`:** payload là JSON `{ userId, event, data }`, dưới giới hạn 8000 byte của PostgreSQL. `LISTEN/NOTIFY` không cần `GRANT`. Backend giữ **một** kết nối `pg` riêng để `LISTEN` (`NotificationsListener`), ngoài pool của TypeORM, `application_name = banking-notifications:<pid>` để tìm trong `pg_stat_activity`. Mất kết nối thì thử lại có backoff (`NOTIFICATIONS_RECONNECT_*`), LISTEN lại được thì gửi `resync` tới mọi stream. Worker không mở kết nối này.
+  - **Dọn dữ liệu test:** `notifications` có khóa ngoại tới `transactions` và `users`. Xóa `notifications` (bằng owner) trước khi xóa giao dịch hay user của test. E2e của F13 dựng thông báo trong transaction rồi rollback, hoặc tạo khách riêng rồi xóa trong `afterAll`.
 
 ## User database
 
@@ -152,7 +152,7 @@ Người phụ trách được chỉnh khi làm và cập nhật mục này tron
 | Bảng `outbox_events` | **Xong tuần 8:** thêm cột `last_error`. Chuyển khoản ghi sự kiện, worker lấy và xử lý, xem mục "Outbox" và "Worker xử lý outbox" ở trên | TV3 | 8 |
 | Bảng `fraud_flags` | **Xong tuần 8:** worker gắn cờ, operator xem và xử lý qua API, xem mục "Luật bất thường" ở trên | TV3 | 8 |
 | Bảng `reconciliation_reports` | **Xong tuần 8:** xem mục "Đối soát" ở trên | TV1 | 8 |
-| Bảng `notifications` | **Dự kiến:** migration `CreateNotifications`, xem mục "Thông báo" ở trên | TV3 | 13 |
+| Bảng `notifications` | **Xong tuần 13:** migration `CreateNotifications`, API và stream. Chuyển khoản, nạp tiền ghi thông báo ở PR 3. Xem mục "Thông báo" ở trên | TV3 | 13 |
 
 **Quy tắc cho migration Phase 2:**
 - Bảng mới phải `GRANT` cho `banking_app`. Bảng chỉ thêm dòng (`audit_logs`) chỉ cấp `SELECT`, `INSERT`, kèm trigger chặn sửa, xóa.

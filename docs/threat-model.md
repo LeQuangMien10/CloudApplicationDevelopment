@@ -79,11 +79,11 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 **Khoảng trống còn lại:**
 - Chưa thu hồi được từng token riêng lẻ (đăng xuất mọi thiết bị). Hiện chỉ thu hồi bằng cách khóa cả user.
 - Token để trong `localStorage` ở frontend, dễ bị XSS đọc hơn cookie `HttpOnly`. Ghi nhận, đánh giá lại khi làm giai đoạn giám sát.
-- **Stream thông báo (F13, dự kiến, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md))** là kết nối mở lâu, chỉ kiểm tra token và trạng thái user lúc mở. Biện pháp dự kiến:
-  - Server đóng stream khi token tới `exp`, nên user bị khóa nhận tiếp sự kiện tối đa 15 phút, bằng hạn của token.
+- **Stream thông báo (F13, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md))** là kết nối mở lâu, chỉ kiểm tra token và trạng thái user lúc mở. Biện pháp đã làm, bằng chứng ở `backend/test/notifications-stream.e2e-spec.ts`:
+  - Server đóng stream khi token tới `exp`, nên user bị khóa nhận tiếp sự kiện tối đa 15 phút, bằng hạn của token (test 6).
   - Token gửi bằng header, không đưa lên query string, để không nằm trong access log của proxy.
-  - Mỗi user tối đa 5 stream (`429 TOO_MANY_STREAMS`) để một token bị lộ không mở được hàng nghìn kết nối.
-  - Sự kiện chỉ gửi tới stream của đúng `userId`; thông báo của người khác trả `404`; nội dung không có số dư, email, SĐT của bên kia.
+  - Mỗi user tối đa 5 stream (`429 TOO_MANY_STREAMS`) để một token bị lộ không mở được hàng nghìn kết nối; client ngắt thì trả chỗ (test 5).
+  - Sự kiện chỉ gửi tới stream của đúng `userId` (test 3); thông báo của người khác trả `404` và không bị đánh dấu (`notifications-api.e2e-spec.ts` test 6); nội dung không có số dư, email, SĐT của bên kia.
   - Khoảng trống: khóa user không cắt ngay stream đang mở. Nếu cần, khóa user có thể gửi NOTIFY để đóng stream của user đó.
 
 ---

@@ -78,9 +78,9 @@ sequenceDiagram
     end
 ```
 
-## Thông báo tới người nhận (F13, dự kiến)
+## Thông báo tới người nhận (F13)
 
-Người nhận đã mở stream từ trước. Thiết kế ở [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md), định dạng sự kiện ở [api.md](api.md).
+Phần stream, listener và `resync` đã làm. Bước `TransactionsService` ghi thông báo làm ở PR 3 của F13. Người nhận đã mở stream từ trước. Thiết kế ở [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md), định dạng sự kiện ở [api.md](api.md).
 
 ```mermaid
 sequenceDiagram

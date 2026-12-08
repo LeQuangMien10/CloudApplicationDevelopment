@@ -24,6 +24,17 @@ Cách đọc: `✓ 200/201` = được gọi thành công; `403` = guard chặn;
 | `GET /transactions`                   | 401   | ✓ 200 (của mình)       | ⚠️ `404 ACCOUNT_NOT_FOUND`                                      | ⚠️ `404`    | ✓ `200` (history của **tài khoản quỹ** — gồm các giao dịch nạp)                                                                                 | `transfer.e2e` (customer); **lệch api.md** — xem cuối trang; cột Adm: `role-matrix.e2e`                                                                                                                     |
 | `GET /transactions/:id`               | 401   | ✓ 200 (bên gửi/nhận)   | ⚠️ `404 TRANSACTION_NOT_FOUND`                                  | ⚠️ `404`    | chia trường hợp: giao dịch có **quỹ tham gia** (nạp tiền — quỹ là bên gửi) thì `200`; giao dịch **khách-khách** thì `404 TRANSACTION_NOT_FOUND` | `transfer.e2e` (4.3 customer), `role-matrix.e2e` (cột Adm cả 2 trường hợp); **lệch api.md**                                                                                                                 |
 
+## Hộp thông báo (F13: JwtAuthGuard, không @Roles)
+
+Mỗi user chỉ thấy thông báo của mình. Staff không có tài khoản nhận tiền (admin sở hữu quỹ nhưng quỹ chỉ là bên gửi), nên không có thông báo nào.
+
+| Endpoint                              | Khách | Cus                                                     | Op                         | Aud     | Adm     | Bằng chứng                                                                                                                                               |
+| ------------------------------------- | ----- | ------------------------------------------------------- | -------------------------- | ------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /notifications`                  | 401   | ✓ 200 (của mình)                                        | ✓ `200` rỗng               | như Op  | như Op  | `notifications-api.e2e` (1, 2, 5), `role-matrix.e2e` (hộp thông báo F13)                                                                                 |
+| `PATCH /notifications/:id/read`       | 401   | ✓ 200 (của mình); của người khác `404`, không bị đánh dấu | `404 NOTIFICATION_NOT_FOUND` | như Op  | như Op  | `notifications-api.e2e` (6, 8), `role-matrix.e2e`                                                                                                        |
+| `POST /notifications/read-all`        | 401   | ✓ 200 (chỉ của mình)                                    | ✓ `200 { updated: 0 }`     | như Op  | như Op  | `notifications-api.e2e` (9), `role-matrix.e2e`                                                                                                           |
+| `GET /notifications/stream` (SSE)     | 401   | ✓ 200, chỉ sự kiện của mình; quá 5 stream `429`         | ✓ 200 (cùng guard)         | như Op  | như Op  | `notifications-stream.e2e` (1–6). Cột staff: cùng `JwtAuthGuard` với `GET /notifications`, chưa có test stream riêng cho staff                            |
+
 ## Admin
 
 | Endpoint                        | Khách | Cus | Op  | Aud | Adm   | Bằng chứng                           |

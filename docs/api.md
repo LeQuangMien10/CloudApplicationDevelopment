@@ -40,18 +40,18 @@ Thay đổi ở API cũ:
 - **Xong (F9, TV2):** đăng nhập giới hạn **5 lần/phút theo IP**, chuyển khoản **30 lần/phút theo user**, vượt thì `429 RATE_LIMITED` kèm `details.retryAfter` (giây). Sai mật khẩu đủ **5 lần trong 15 phút** thì tạm khóa đăng nhập: thử lại (kể cả đúng mật khẩu) trả `423 LOGIN_TEMPORARILY_LOCKED` cho đến khi lần sai cũ nhất rời khỏi cửa sổ 15 phút. Đăng nhập thành công đưa bộ đếm về 0. Chi tiết xem mục `POST /api/auth/login`.
 - **Chỉnh lại cho khớp code (PR #35):** staff (operator, auditor, admin) **không xem được giao dịch của khách** qua API khách — `GET /api/transactions` và `GET /api/transactions/:id` tra cứu theo tài khoản sở hữu, staff không sở hữu tài khoản nào nên nhận `404 ACCOUNT_NOT_FOUND` / `404 TRANSACTION_NOT_FOUND` (admin chỉ thấy giao dịch của tài khoản quỹ mình sở hữu). Khi cần điều tra, staff dùng `audit-logs`, `operator/fraud-flags`, `reconciliation`. api.md trước đây ghi "Operator, Auditor xem được giao dịch của mọi tài khoản" nhưng tính năng này chưa từng được implement (hành vi từ Phase 1) — quyết định giữ code, sửa docs khớp; nếu sau này cần staff view thì làm như tính năng mới có spec riêng. Ma trận đầy đủ: [ma-tran-endpoint-vai-tro.md](ma-tran-endpoint-vai-tro.md).
 
-## API thông báo (F13, dự kiến)
+## API thông báo (F13)
 
 Thông báo realtime khi có tiền vào và hộp thông báo. Thiết kế: [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md). Mọi endpoint chỉ cần đăng nhập (`JwtAuthGuard`), mỗi user chỉ thấy thông báo của mình. Staff không có tài khoản nên luôn nhận danh sách rỗng.
 
 | Method | Endpoint | Ai gọi | Mô tả | Phụ trách | Trạng thái |
 |---|---|---|---|---|---|
-| GET | `/api/notifications?page=&limit=&unreadOnly=` | Đã đăng nhập | Hộp thông báo, mới nhất trước, kèm `unreadCount` | TV3 | Dự kiến |
-| PATCH | `/api/notifications/:id/read` | Đã đăng nhập | Đánh dấu một thông báo đã đọc | TV3 | Dự kiến |
-| POST | `/api/notifications/read-all` | Đã đăng nhập | Đánh dấu tất cả đã đọc | TV3 | Dự kiến |
-| GET | `/api/notifications/stream` | Đã đăng nhập | Server-Sent Events: thông báo mới, số dư mới | TV3 | Dự kiến |
+| GET | `/api/notifications?page=&limit=&unreadOnly=` | Đã đăng nhập | Hộp thông báo, mới nhất trước, kèm `unreadCount` | TV3 | **Xong** |
+| PATCH | `/api/notifications/:id/read` | Đã đăng nhập | Đánh dấu một thông báo đã đọc | TV3 | **Xong** |
+| POST | `/api/notifications/read-all` | Đã đăng nhập | Đánh dấu tất cả đã đọc | TV3 | **Xong** |
+| GET | `/api/notifications/stream` | Đã đăng nhập | Server-Sent Events: thông báo mới, số dư mới | TV3 | **Xong** |
 
-Thay đổi ở API cũ, không đổi request hay response:
+Thay đổi ở API cũ, không đổi request hay response. **Chưa làm**, thuộc PR 3 của F13 ([phase3/task.md](phase3/task.md)); đến lúc đó chưa có ai tạo thông báo, stream chỉ gửi heartbeat:
 - `POST /api/transactions/transfer` thành công: tạo thông báo `TRANSFER_RECEIVED` cho người nhận, gửi sự kiện `balance` cho cả hai bên. Gửi lại cùng `Idempotency-Key` và giao dịch `failed` thì không tạo, không gửi gì.
 - `POST /api/operator/accounts/:id/deposit` thành công: tạo thông báo `DEPOSIT_RECEIVED` và gửi sự kiện `balance` cho chủ tài khoản được nạp.
 
@@ -394,9 +394,9 @@ Giao dịch `failed` (F4) chỉ hiện trong lịch sử của **bên gửi**, b
 - `DEPOSIT_RECEIVED` không có `counterparty*`: tiền đến từ tài khoản quỹ, không lộ tên operator đã nạp.
 - Tiền luôn là chuỗi `numeric(18,2)`.
 
-**`PATCH /api/notifications/:id/read`** → `200` (F13). Không có body. Trả thông báo sau khi cập nhật, cùng dạng một phần tử ở trên. Thông báo đã đọc thì giữ nguyên `readAt` cũ, vẫn `200`. Thông báo không tồn tại hoặc của người khác thì `404 NOTIFICATION_NOT_FOUND`. Không ghi audit log.
+**`PATCH /api/notifications/:id/read`** → `200` (F13). Không có body. Trả thông báo sau khi cập nhật, cùng dạng một phần tử ở trên. Thông báo đã đọc thì giữ nguyên `readAt` cũ, vẫn `200`. Thông báo không tồn tại hoặc của người khác thì `404 NOTIFICATION_NOT_FOUND`, thông báo của người khác không bị đánh dấu. `id` không phải uuid thì `400 BAD_REQUEST`. Không ghi audit log.
 
-**`POST /api/notifications/read-all`** → `200` (F13). Không có body. Đánh dấu mọi thông báo chưa đọc của mình, không ghi audit log.
+**`POST /api/notifications/read-all`** → `200` (F13). Không có body. Đánh dấu mọi thông báo chưa đọc của mình, không đụng thông báo của người khác. `updated` là số thông báo vừa chuyển sang đã đọc, không còn gì thì `0`. Không ghi audit log.
 
 ```json
 { "updated": 3 }
@@ -406,12 +406,15 @@ Giao dịch `failed` (F4) chỉ hiện trong lịch sử của **bên gửi**, b
 
 ```
 event: notification
+id: 1
 data: { "id": "<uuid>", "type": "TRANSFER_RECEIVED", "transactionId": "<uuid>", "readAt": null, "createdAt": "...", "data": { ... } }
 
 event: balance
+id: 2
 data: { "accountId": "<uuid>", "balance": "10500000.00", "transactionId": "<uuid>" }
 
 event: resync
+id: 3
 data: {}
 
 : ping
@@ -422,8 +425,10 @@ data: {}
 | `notification` | Người nhận tiền | Hiện toast, thêm vào đầu hộp thông báo, tăng badge. Cùng dạng một phần tử của `GET /api/notifications` |
 | `balance` | Người nhận, người gửi (để các tab khác cập nhật), chủ tài khoản được nạp | Cập nhật số dư của `accountId`, tải lại lịch sử |
 | `resync` | Mọi stream đang mở, khi server vừa kết nối lại với DB | Tải lại số dư, lịch sử, hộp thông báo, vì có thể đã lỡ sự kiện |
-| `: ping` | Mọi stream, mỗi 25 giây | Không làm gì. Giữ kết nối qua proxy |
+| `: ping` | Mọi stream, mỗi 25 giây (`NOTIFICATIONS_HEARTBEAT_MS`) | Không làm gì. Giữ kết nối qua proxy |
 
+- Dòng `id:` do Nest tự đánh số trong từng stream, client không cần dùng. `data` là JSON trên một dòng.
+- Lỗi xảy ra trước khi stream bắt đầu trả JSON như request thường: thiếu hoặc sai token `401`, quá số stream `429`. Response thành công có header `X-Accel-Buffering: no` để nginx không buffer.
 - **Không replay sự kiện cũ.** Mỗi lần mở hoặc mở lại stream, client tải lại `/api/accounts/me`, lịch sử và hộp thông báo.
 - Server **đóng stream khi token hết hạn** (`exp`). Client kết nối lại bằng token hiện tại; token đã hết hạn thì nhận `401` như request thường.
 - Mỗi user tối đa 5 stream cùng lúc (`NOTIFICATIONS_MAX_STREAMS_PER_USER`). Stream thứ 6 nhận `429 TOO_MANY_STREAMS`. Client kết nối lại với backoff, không thử lại liên tục.
