@@ -1,15 +1,28 @@
 import {
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
+  Inject,
+  type MessageEvent,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  Sse,
   UseGuards,
 } from '@nestjs/common';
+import {
+  interval,
+  map,
+  merge,
+  NEVER,
+  type Observable,
+  takeUntil,
+  timer,
+} from 'rxjs';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -25,7 +38,13 @@ import {
   NotificationResponse,
   ReadAllNotificationsResponse,
 } from './dto/notification.response.js';
+import { NotificationStreams } from './notification-streams.js';
+import {
+  NOTIFICATIONS_CONFIG,
+  type NotificationsConfig,
+} from './notifications.config.js';
 import { NotificationsService } from './notifications.service.js';
+import { bearerTokenExpiresAt } from './token-expiry.js';
 
 /**
  * Phụ trách: TV3 Nhật. Hộp thông báo của chính user đang đăng nhập (F13).
@@ -36,7 +55,46 @@ import { NotificationsService } from './notifications.service.js';
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly streams: NotificationStreams,
+    @Inject(NOTIFICATIONS_CONFIG)
+    private readonly config: NotificationsConfig,
+  ) {}
+
+  /**
+   * Server-Sent Events: thông báo mới, số dư mới, resync (ADR 009, docs/api.md).
+   * - Token gửi bằng header như mọi API khác, không qua query string.
+   * - Lỗi xảy ra trước khi stream bắt đầu (401, 429) trả JSON như request thường.
+   * - Heartbeat `: ping` giữ kết nối qua proxy. Nest tự đặt X-Accel-Buffering: no.
+   * - Đóng khi token tới exp: JwtAuthGuard chỉ kiểm tra lúc mở, nên user bị khóa không nhận
+   *   tiếp sự kiện quá hạn của token. Client mở lại bằng token hiện tại.
+   */
+  @Sse('stream')
+  @ApiOperation({
+    summary:
+      'Stream SSE: sự kiện notification, balance, resync. Đóng khi token hết hạn',
+  })
+  @ApiResponse({ status: 200, description: 'text/event-stream' })
+  @ApiResponse({
+    status: 429,
+    description: 'TOO_MANY_STREAMS: đã mở đủ số stream cho phép',
+  })
+  stream(
+    @CurrentUser() user: RequestUser,
+    @Headers('authorization') authorization: string | undefined,
+  ): Observable<MessageEvent> {
+    const events$ = this.streams.open(user.id).pipe(
+      map((e): MessageEvent => ({ type: e.event, data: e.data })),
+    );
+    const heartbeat$ = interval(this.config.heartbeatMs).pipe(
+      map((): MessageEvent => ({ data: undefined, comment: 'ping' })),
+    );
+    const expiresAt = bearerTokenExpiresAt(authorization);
+    const expired$ =
+      expiresAt === null ? NEVER : timer(Math.max(0, expiresAt - Date.now()));
+    return merge(events$, heartbeat$).pipe(takeUntil(expired$));
+  }
 
   @Get()
   @ApiOperation({
