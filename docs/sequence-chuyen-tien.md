@@ -66,11 +66,60 @@ sequenceDiagram
                         Service->>DB: INSERT ledger_entries (debit nguồn, credit đích)
                         Service->>DB: UPDATE idempotency_keys SET transaction_id,<br/>response_code, response_body
                         Service->>DB: INSERT audit_logs (transfer_completed)
+                        Service->>DB: INSERT notifications (TRANSFER_RECEIVED)<br/>ON CONFLICT DO NOTHING
+                        Service->>DB: pg_notify('notifications') cho người nhận và người gửi
+                        Note over Service,DB: F13: NOTIFY chỉ được gửi khi COMMIT
                         Service->>DB: COMMIT
                         Service-->>Client: 201 transaction + new_balance
                     end
                 end
             end
+        end
+    end
+```
+
+## Thông báo tới người nhận (F13, dự kiến)
+
+Người nhận đã mở stream từ trước. Thiết kế ở [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md), định dạng sự kiện ở [api.md](api.md).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Receiver as Client người nhận
+    participant Proxy as Caddy, nginx
+    participant Stream as NotificationsController
+    participant Listener as NotificationsListener
+    participant DB as PostgreSQL
+    participant Transfer as TransactionsService
+
+    Listener->>DB: LISTEN notifications (kết nối riêng, mở lúc khởi động)
+    Receiver->>Proxy: GET /api/notifications/stream<br/>Authorization: Bearer
+    Proxy->>Stream: chuyển tiếp, không buffer (X-Accel-Buffering: no)
+    Stream->>Stream: JwtAuthGuard, đếm số stream của user
+    alt Quá 5 stream
+        Stream-->>Receiver: 429 TOO_MANY_STREAMS
+    else Hợp lệ
+        Stream-->>Receiver: 200 text/event-stream
+        Receiver->>Proxy: GET /accounts/me, /transactions, /notifications<br/>(tải lại mỗi lần mở stream)
+
+        Transfer->>DB: ... INSERT notifications, pg_notify, COMMIT
+        DB-->>Listener: NOTIFY { userId, event, data }
+        Listener->>Stream: phát tới các stream của userId
+        Stream-->>Receiver: event: notification
+        Stream-->>Receiver: event: balance
+        Receiver->>Receiver: toast, cập nhật số dư, tăng badge, tải lại lịch sử
+
+        loop Mỗi 25 giây
+            Stream-->>Receiver: : ping
+        end
+
+        alt Listener mất kết nối DB rồi kết nối lại
+            Listener->>DB: LISTEN notifications
+            Stream-->>Receiver: event: resync
+            Receiver->>Proxy: tải lại số dư, lịch sử, hộp thông báo
+        else Token tới exp
+            Stream-->>Receiver: đóng stream
+            Receiver->>Proxy: mở lại stream bằng token hiện tại (hết hạn thì 401, đăng xuất)
         end
     end
 ```
