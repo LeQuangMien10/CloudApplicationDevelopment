@@ -28,7 +28,8 @@ Thiết kế dự kiến để các thành viên làm thống nhất. Người p
 | PATCH | `/api/operator/accounts/:id/status` | Operator, Admin | Khóa, mở tài khoản ngân hàng, body `{ status: "frozen" \| "active", reason }` (F3) | TV2 | 7 | **Xong** |
 | GET | `/api/operator/accounts?accountNumber=` | Operator, Auditor, Admin | Tra cứu tài khoản theo số tài khoản, trả `id` để gọi API khóa/mở (Issue #11) | TV2 | 8 | **Xong** |
 | POST | `/api/operator/accounts/:id/deposit` | Operator, Admin | Nạp tiền mô phỏng từ tài khoản quỹ vào tài khoản khách, bắt buộc header `Idempotency-Key` (UC1) | TV2 | 13 | **Xong** |
-| GET | `/api/operator/fraud-flags?status=&page=&limit=` | Operator, Auditor, Admin | Danh sách cảnh báo bất thường (F6) | TV3 | 8 | **Xong** |
+| GET | `/api/operator/fraud-flags?status=&sort=&page=&limit=` | Operator, Auditor, Admin | Danh sách cảnh báo bất thường (F6), `sort=score` xếp điểm cao trước | TV3 | 8 | **Xong** |
+| GET | `/api/operator/fraud-flags/stats?days=` | Operator, Auditor, Admin | Số cảnh báo và precision thực tế theo từng luật (ai.md mục 10) | TV1 | 11 | **Xong** |
 | PATCH | `/api/operator/fraud-flags/:id` | Operator, Admin | Xử lý cảnh báo, body `{ status: "confirmed" \| "dismissed", note }`, `note` bắt buộc khi dismissed (F6) | TV3 | 8 | **Xong** |
 | GET | `/api/reconciliation/reports?status=&page=&limit=` | Auditor, Admin | Danh sách báo cáo đối soát (F7) | TV1 | 8 | **Xong** |
 | GET | `/api/reconciliation/reports/:id` | Auditor, Admin | Chi tiết một báo cáo đối soát (F7) | TV1 | 8 | **Xong** |
@@ -37,7 +38,24 @@ Thiết kế dự kiến để các thành viên làm thống nhất. Người p
 Thay đổi ở API cũ:
 - **Xong (F4, TV3):** chuyển khoản lỗi nghiệp vụ được lưu thành giao dịch `failed` kèm `failureReason`. `GET /api/transactions` và `GET /api/transactions/:id` trả cả giao dịch này cho bên gửi. Chi tiết xem mục `POST /api/transactions/transfer` bên dưới.
 - **Xong (F9, TV2):** đăng nhập giới hạn **5 lần/phút theo IP**, chuyển khoản **30 lần/phút theo user**, vượt thì `429 RATE_LIMITED` kèm `details.retryAfter` (giây). Sai mật khẩu đủ **5 lần trong 15 phút** thì tạm khóa đăng nhập: thử lại (kể cả đúng mật khẩu) trả `423 LOGIN_TEMPORARILY_LOCKED` cho đến khi lần sai cũ nhất rời khỏi cửa sổ 15 phút. Đăng nhập thành công đưa bộ đếm về 0. Chi tiết xem mục `POST /api/auth/login`.
-- Operator, Auditor xem được giao dịch của mọi tài khoản. Cách lọc chốt khi làm F1.
+- **Chỉnh lại cho khớp code (PR #35):** staff (operator, auditor, admin) **không xem được giao dịch của khách** qua API khách — `GET /api/transactions` và `GET /api/transactions/:id` tra cứu theo tài khoản sở hữu, staff không sở hữu tài khoản nào nên nhận `404 ACCOUNT_NOT_FOUND` / `404 TRANSACTION_NOT_FOUND` (admin chỉ thấy giao dịch của tài khoản quỹ mình sở hữu). Khi cần điều tra, staff dùng `audit-logs`, `operator/fraud-flags`, `reconciliation`. api.md trước đây ghi "Operator, Auditor xem được giao dịch của mọi tài khoản" nhưng tính năng này chưa từng được implement (hành vi từ Phase 1) — quyết định giữ code, sửa docs khớp; nếu sau này cần staff view thì làm như tính năng mới có spec riêng. Ma trận đầy đủ: [ma-tran-endpoint-vai-tro.md](ma-tran-endpoint-vai-tro.md).
+
+## API thông báo (F13, hướng phát triển, chưa làm)
+
+**Chưa có trong code.** F13 hoãn vì không kịp trước hạn nộp đồ án. Mục này giữ lại thiết kế cho hướng phát triển.
+
+Thông báo realtime khi có tiền vào và hộp thông báo. Thiết kế: [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md). Mọi endpoint chỉ cần đăng nhập (`JwtAuthGuard`), mỗi user chỉ thấy thông báo của mình. Staff không có tài khoản nên luôn nhận danh sách rỗng.
+
+| Method | Endpoint | Ai gọi | Mô tả | Phụ trách | Trạng thái |
+|---|---|---|---|---|---|
+| GET | `/api/notifications?page=&limit=&unreadOnly=` | Đã đăng nhập | Hộp thông báo, mới nhất trước, kèm `unreadCount` | TV3 | Chưa làm |
+| PATCH | `/api/notifications/:id/read` | Đã đăng nhập | Đánh dấu một thông báo đã đọc | TV3 | Chưa làm |
+| POST | `/api/notifications/read-all` | Đã đăng nhập | Đánh dấu tất cả đã đọc | TV3 | Chưa làm |
+| GET | `/api/notifications/stream` | Đã đăng nhập | Server-Sent Events: thông báo mới, số dư mới | TV3 | Chưa làm |
+
+Khi làm F13 sẽ thay đổi ở API cũ, không đổi request hay response (hiện chưa có):
+- `POST /api/transactions/transfer` thành công: tạo thông báo `TRANSFER_RECEIVED` cho người nhận, gửi sự kiện `balance` cho cả hai bên. Gửi lại cùng `Idempotency-Key` và giao dịch `failed` thì không tạo, không gửi gì.
+- `POST /api/operator/accounts/:id/deposit` thành công: tạo thông báo `DEPOSIT_RECEIVED` và gửi sự kiện `balance` cho chủ tài khoản được nạp.
 
 ## Xác thực
 
@@ -249,7 +267,7 @@ Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000
 { "id": "<uuid>", "accountNumber": "100000000001", "status": "frozen", "updatedAt": "..." }
 ```
 
-**`GET /api/operator/fraud-flags?status=&page=&limit=`** → `200` (F6). Operator, auditor, admin; customer nhận `403`. Cảnh báo do worker gắn cờ, mỗi luật trúng một mục. `status` là `open`, `confirmed` hoặc `dismissed`, bỏ trống thì lấy mọi trạng thái. `limit` mặc định 20, tối đa 100, mới nhất trước. Không trả số dư, email, tên chủ tài khoản. `transaction.from.id`, `transaction.to.id` dùng để gọi API khóa tài khoản phía trên.
+**`GET /api/operator/fraud-flags?status=&sort=&page=&limit=`** → `200` (F6). Operator, auditor, admin; customer nhận `403`. Cảnh báo do worker gắn cờ, mỗi luật trúng một mục. `status` là `open`, `confirmed` hoặc `dismissed`, bỏ trống thì lấy mọi trạng thái. `limit` mặc định 20, tối đa 100. `sort` là `newest` (mặc định, mới nhất trước) hoặc `score` (điểm cao trước, cùng điểm thì mới nhất trước), dùng `?status=open&sort=score` làm hàng đợi xử lý của Operator. Giá trị khác thì `400 VALIDATION_ERROR`. Không trả số dư, email, tên chủ tài khoản. `transaction.from.id`, `transaction.to.id` dùng để gọi API khóa tài khoản phía trên.
 
 ```json
 { "items": [ {
@@ -273,6 +291,23 @@ Ghi 1 giao dịch `deposit` + 2 bút toán từ tài khoản quỹ `000000000000
 ```
 
 Điểm theo luật: `LARGE_AMOUNT` 60, `HIGH_VELOCITY` 50, `NEW_PAYEE_LARGE` 70, `DRAIN_ACCOUNT` 80, `ML_ANOMALY` theo dịch vụ chấm điểm (chưa bật). Điều kiện của từng luật xem [phase2/ai.md](phase2/ai.md) mục 5.
+
+**`GET /api/operator/fraud-flags/stats?days=`** → `200` (ai.md mục 10). Operator, auditor, admin; customer nhận `403`. Đếm cảnh báo tạo trong `days` ngày gần nhất (mặc định 30, từ 1 đến 365, sai thì `400 VALIDATION_ERROR`), theo từng luật và tổng. `precision = confirmed / (confirmed + dismissed)`, là precision thực tế lấy từ kết quả Operator xử lý; chưa xử lý cảnh báo nào thì `null`. `rules` luôn đủ 5 mã luật theo thứ tự cố định, luật chưa có cảnh báo thì đếm 0. Một giao dịch trúng hai luật được đếm ở cả hai.
+
+```json
+{
+  "days": 30,
+  "since": "2026-11-07T12:00:00.000Z",
+  "overall": { "total": 12, "open": 4, "confirmed": 3, "dismissed": 5, "precision": 0.375 },
+  "rules": [
+    { "ruleCode": "LARGE_AMOUNT", "total": 3, "open": 1, "confirmed": 1, "dismissed": 1, "precision": 0.5 },
+    { "ruleCode": "HIGH_VELOCITY", "total": 5, "open": 1, "confirmed": 0, "dismissed": 4, "precision": 0 },
+    { "ruleCode": "NEW_PAYEE_LARGE", "total": 0, "open": 0, "confirmed": 0, "dismissed": 0, "precision": null },
+    { "ruleCode": "DRAIN_ACCOUNT", "total": 2, "open": 1, "confirmed": 1, "dismissed": 0, "precision": 1 },
+    { "ruleCode": "ML_ANOMALY", "total": 2, "open": 1, "confirmed": 1, "dismissed": 0, "precision": 1 }
+  ]
+}
+```
 
 **`PATCH /api/operator/fraud-flags/:id`** → `200` (F6). Operator, admin; auditor nhận `403`. Chỉ chuyển cảnh báo `open` sang `confirmed` hoặc `dismissed`, một lần duy nhất. `note` **bắt buộc khi `dismissed`**, không bắt buộc khi `confirmed`, tối đa 500 ký tự tính sau khi bỏ khoảng trắng hai đầu. `note` rỗng, chỉ có khoảng trắng hoặc `null` coi như không gửi: khi `confirmed` thì lưu `null` (form để trống ô ghi chú vẫn xác nhận được), khi `dismissed` thì `400` với lỗi "note bắt buộc khi bỏ qua cảnh báo". Mỗi lỗi của `note` chỉ trả một câu trong `details`. Ghi audit log `fraud_flag_reviewed`. Trả cảnh báo sau khi xử lý, cùng dạng một mục của danh sách. Không có thì `404 FRAUD_FLAG_NOT_FOUND`; cảnh báo không còn `open` (kể cả khi operator khác vừa xử lý trước) thì `409 FRAUD_FLAG_ALREADY_REVIEWED`, `details.status` là trạng thái hiện tại. Xử lý cảnh báo không khóa tài khoản; muốn khóa thì gọi `PATCH /api/operator/accounts/:id/status`.
 
@@ -309,6 +344,7 @@ Idempotency-Key: 6f1c2a7e-4b8d-4c55-9a51-0d6e2b7f3c11
 - Số tiền luôn gửi và nhận dạng **chuỗi**, tối đa 2 chữ số thập phân. Gửi dạng số sẽ bị `400 VALIDATION_ERROR`.
 - Hạn mức mỗi giao dịch **1.000.000.000đ** (chung với nạp tiền). Vượt thì `400 AMOUNT_LIMIT_EXCEEDED` kèm `details.maxAmount`, không lưu giao dịch `failed`, nên gửi lại cùng key với số tiền đúng vẫn được.
 - `description` không bắt buộc, tối đa 140 ký tự. Body có trường lạ (ví dụ `memo`) cũng bị `400`.
+- Tài khoản quỹ `000000000000` không chuyển đi và không nhận tiền qua API này (issue #38). Quỹ là bên nhận thì trả `404 TARGET_ACCOUNT_NOT_FOUND`, quỹ là bên gửi (admin sở hữu quỹ theo seed) thì trả `404 SENDER_ACCOUNT_NOT_FOUND`, kể cả khi quỹ đang dương. Response giống hệt số tài khoản không tồn tại, khớp với `GET /api/accounts/lookup`. Tiền chỉ ra khỏi quỹ qua `POST /api/operator/accounts/:id/deposit`.
 - `Idempotency-Key` sinh khi mở form, tối đa 64 ký tự. Gửi lại cùng key và cùng body thì nhận lại đúng response cũ, tiền không bị trừ lần hai. Sinh key mới sau khi chuyển thành công, hoặc khi người dùng sửa nội dung lệnh.
 
 **Giao dịch thất bại (F4).** Lỗi `INSUFFICIENT_FUNDS`, `SENDER_ACCOUNT_NOT_ACTIVE`, `TARGET_ACCOUNT_NOT_ACTIVE` vẫn trả `422` như cũ, nhưng backend lưu thêm một giao dịch `failed`:
@@ -316,7 +352,7 @@ Idempotency-Key: 6f1c2a7e-4b8d-4c55-9a51-0d6e2b7f3c11
 - `failureReason` là mã lỗi, `completedAt` là `null`. Ghi audit log `transfer_failed`; chuyển thành công ghi `transfer_completed`.
 - `failureReason` là `PROCESSING_TIMEOUT` khi job quét giao dịch treo hủy giao dịch kẹt ở `processing` quá 15 phút mà chưa có sổ cái, tức chưa trừ tiền. Gửi lại cùng `Idempotency-Key` nhận `422 PROCESSING_TIMEOUT`.
 - `Idempotency-Key` được lưu cùng response `422`. Gửi lại cùng key và cùng body thì nhận lại đúng lỗi đó, không sinh thêm giao dịch `failed`. Muốn thử lại (ví dụ sau khi nạp thêm tiền) thì dùng key mới.
-- Không lưu khi lỗi validate (`400`), thiếu key, sai chủ tài khoản nguồn hoặc đích không tồn tại (`404`), `SAME_ACCOUNT`, `IDEMPOTENCY_CONFLICT` hoặc lỗi hệ thống (`500`).
+- Không lưu khi lỗi validate (`400`), thiếu key, sai chủ tài khoản nguồn, đích không tồn tại hoặc một bên là tài khoản quỹ (`404`), `SAME_ACCOUNT`, `IDEMPOTENCY_CONFLICT` hoặc lỗi hệ thống (`500`).
 - Lưu giao dịch `failed` bị lỗi thì chỉ ghi log server, client vẫn nhận lỗi `422` gốc.
 
 **`GET /api/transactions?page=1&limit=10`** → `200`. `limit` mặc định 20, tối đa 100. Gồm cả tiền vào và tiền ra, mới nhất trước. Không truyền `accountId` thì lấy tài khoản đầu tiên của user. `from`, `to` dạng ngày `YYYY-MM-DD`.
@@ -344,6 +380,57 @@ Giao dịch `failed` (F4) chỉ hiện trong lịch sử của **bên gửi**, b
 
 **`GET /api/transactions/:id`** → `200`, cùng dạng một phần tử trong `transactions` ở trên. Chỉ bên gửi và bên nhận xem được, người khác nhận `404 TRANSACTION_NOT_FOUND`. Giao dịch `failed` chỉ bên gửi xem được, bên nhận cũng nhận `404`.
 
+**`GET /api/notifications?page=1&limit=20&unreadOnly=false`** → `200` (F13, chưa làm). `limit` mặc định 20, tối đa 50. `unreadOnly=true` chỉ lấy thông báo chưa đọc. `unreadCount` luôn là tổng số chưa đọc, không phụ thuộc trang và bộ lọc, để Navbar hiện badge chỉ bằng một lần gọi.
+
+```json
+{ "notifications": [
+    { "id": "<uuid>", "type": "TRANSFER_RECEIVED", "transactionId": "<uuid>", "readAt": null, "createdAt": "...",
+      "data": { "accountId": "<uuid>", "amount": "500000.00", "balanceAfter": "10500000.00", "description": "Trả tiền ăn trưa",
+                "counterpartyName": "Nguyễn Văn An", "counterpartyAccountNumber": "100000000001" } },
+    { "id": "<uuid>", "type": "DEPOSIT_RECEIVED", "transactionId": "<uuid>", "readAt": "...", "createdAt": "...",
+      "data": { "accountId": "<uuid>", "amount": "2000000.00", "balanceAfter": "10000000.00", "description": "Nạp tiền mô phỏng" } } ],
+  "total": 2, "unreadCount": 1, "page": 1, "limit": 20 }
+```
+
+- `data` chỉ có thông tin của tài khoản người nhận (`balanceAfter` là số dư **của mình** sau giao dịch) cùng số tài khoản và họ tên bên kia, giống lịch sử giao dịch. Không bao giờ có số dư, email hay SĐT của bên kia.
+- `DEPOSIT_RECEIVED` không có `counterparty*`: tiền đến từ tài khoản quỹ, không lộ tên operator đã nạp.
+- Tiền luôn là chuỗi `numeric(18,2)`.
+
+**`PATCH /api/notifications/:id/read`** → `200` (F13, chưa làm). Không có body. Trả thông báo sau khi cập nhật, cùng dạng một phần tử ở trên. Thông báo đã đọc thì giữ nguyên `readAt` cũ, vẫn `200`. Thông báo không tồn tại hoặc của người khác thì `404 NOTIFICATION_NOT_FOUND`. Không ghi audit log.
+
+**`POST /api/notifications/read-all`** → `200` (F13, chưa làm). Không có body. Đánh dấu mọi thông báo chưa đọc của mình, không ghi audit log.
+
+```json
+{ "updated": 3 }
+```
+
+**`GET /api/notifications/stream`** → `200`, `Content-Type: text/event-stream` (F13, chưa làm). Gửi token bằng header `Authorization: Bearer` như mọi API khác. Frontend đọc bằng `fetch`, không dùng `EventSource` vì `EventSource` không gửi được header. Không truyền token qua query string.
+
+```
+event: notification
+data: { "id": "<uuid>", "type": "TRANSFER_RECEIVED", "transactionId": "<uuid>", "readAt": null, "createdAt": "...", "data": { ... } }
+
+event: balance
+data: { "accountId": "<uuid>", "balance": "10500000.00", "transactionId": "<uuid>" }
+
+event: resync
+data: {}
+
+: ping
+```
+
+| Sự kiện | Ai nhận | Client làm gì |
+|---|---|---|
+| `notification` | Người nhận tiền | Hiện toast, thêm vào đầu hộp thông báo, tăng badge. Cùng dạng một phần tử của `GET /api/notifications` |
+| `balance` | Người nhận, người gửi (để các tab khác cập nhật), chủ tài khoản được nạp | Cập nhật số dư của `accountId`, tải lại lịch sử |
+| `resync` | Mọi stream đang mở, khi server vừa kết nối lại với DB | Tải lại số dư, lịch sử, hộp thông báo, vì có thể đã lỡ sự kiện |
+| `: ping` | Mọi stream, mỗi 25 giây | Không làm gì. Giữ kết nối qua proxy |
+
+- **Không replay sự kiện cũ.** Mỗi lần mở hoặc mở lại stream, client tải lại `/api/accounts/me`, lịch sử và hộp thông báo.
+- Server **đóng stream khi token hết hạn** (`exp`). Client kết nối lại bằng token hiện tại; token đã hết hạn thì nhận `401` như request thường.
+- Mỗi user tối đa 5 stream cùng lúc (`NOTIFICATIONS_MAX_STREAMS_PER_USER`). Stream thứ 6 nhận `429 TOO_MANY_STREAMS`. Client kết nối lại với backoff, không thử lại liên tục.
+- Các sự kiện `balance` đến theo đúng thứ tự commit. Sự kiện đến sau luôn mang số dư mới hơn.
+
 **`GET /api/health`** → `200`. DB không phản hồi thì trả `503 DB_UNAVAILABLE`.
 
 ```json
@@ -370,8 +457,8 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 403 | `FORBIDDEN` | Đã đăng nhập nhưng không đủ quyền |
 | 404 | `USER_NOT_FOUND` | Admin thao tác trên user không tồn tại |
 | 404 | `ACCOUNT_NOT_FOUND` | Lịch sử giao dịch của tài khoản không tồn tại hoặc không thuộc mình (TV3); operator khóa tài khoản không tồn tại (F3) |
-| 404 | `SENDER_ACCOUNT_NOT_FOUND` | Tài khoản nguồn không tồn tại hoặc không thuộc user đang đăng nhập (TV3) |
-| 404 | `TARGET_ACCOUNT_NOT_FOUND` | Không có tài khoản đích với số tài khoản đã gửi (TV3); tra cứu số không tồn tại hoặc tài khoản hệ thống (TV4) |
+| 404 | `SENDER_ACCOUNT_NOT_FOUND` | Tài khoản nguồn không tồn tại, không thuộc user đang đăng nhập hoặc là tài khoản quỹ (TV3) |
+| 404 | `TARGET_ACCOUNT_NOT_FOUND` | Không có tài khoản đích với số tài khoản đã gửi hoặc đích là tài khoản quỹ (TV3); tra cứu số không tồn tại hoặc tài khoản hệ thống (TV4) |
 | 404 | `RECONCILIATION_REPORT_NOT_FOUND` | Không có báo cáo đối soát với id đã gửi (F7) |
 | 404 | `FRAUD_FLAG_NOT_FOUND` | Không có cảnh báo bất thường với id đã gửi (F6) |
 | 404 | `TRANSACTION_NOT_FOUND` | Giao dịch không tồn tại, hoặc không phải giao dịch của mình (TV3) |

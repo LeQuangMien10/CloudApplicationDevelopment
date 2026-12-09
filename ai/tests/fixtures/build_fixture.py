@@ -32,6 +32,8 @@ from features import (  # noqa: E402
 # 23 giờ 30 theo giờ Việt Nam
 TM = datetime(2026, 11, 20, 16, 30, tzinfo=UTC)
 US = timedelta(microseconds=1)
+# Cặp P→Q cách xa MAIN, lệch biên dưới 1 ms: cắt created_at xuống mili giây thì kết quả đổi
+TP = datetime(2026, 11, 17, 3, tzinfo=UTC)
 NAMESPACE = uuid.UUID("6f1c2b8e-3d4a-4e5f-9a7b-1c2d3e4f5a6b")
 
 # Mã ngắn, hồ sơ, thời điểm mở, số dư ban đầu
@@ -45,6 +47,8 @@ ACCOUNTS = [
     ("M", "student", datetime(2026, 11, 1, tzinfo=UTC), "2000000.00"),
     ("X", "merchant", datetime(2026, 9, 1, tzinfo=UTC), "0.00"),
     ("H", "student", datetime(2026, 9, 1, tzinfo=UTC), "100000.00"),
+    ("P", "student", datetime(2026, 9, 1, tzinfo=UTC), "1000000.00"),
+    ("Q", "merchant", datetime(2026, 9, 1, tzinfo=UTC), "0.00"),
 ]
 
 # Mã ngắn, gửi, nhận, số tiền, thời điểm, nhãn bất thường. Trạng thái do số dư quyết định.
@@ -75,6 +79,10 @@ EVENTS = [
     # Giao dịch failed vào A không tính vào sender_fan_in_24h của các giao dịch A gửi sau đó
     ("T22", "H", "A", "5000000.00", TM - timedelta(hours=2), None),  # không đủ số dư: failed
     ("T23", "C", "D", "10000.00", datetime(2026, 11, 20, 16, 59, 59, 999999, tzinfo=UTC), None),
+    # T25 lúc TP + 0,9 ms, T24 lúc TP − 5 phút + 0,5 ms: T24 nằm ngoài khung 5 phút của T25.
+    # Cắt cả hai xuống mili giây thì T24 rơi đúng mốc đầu khung và bị đếm nhầm
+    ("T24", "P", "Q", "10000.00", TP - timedelta(minutes=5) + 500 * US, None),
+    ("T25", "P", "Q", "10000.00", TP + 900 * US, None),
 ]
 
 

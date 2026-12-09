@@ -79,6 +79,12 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 **Khoảng trống còn lại:**
 - Chưa thu hồi được từng token riêng lẻ (đăng xuất mọi thiết bị). Hiện chỉ thu hồi bằng cách khóa cả user.
 - Token để trong `localStorage` ở frontend, dễ bị XSS đọc hơn cookie `HttpOnly`. Ghi nhận, đánh giá lại khi làm giai đoạn giám sát.
+- **Stream thông báo (F13, hướng phát triển, chưa làm, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md))** là kết nối mở lâu, chỉ kiểm tra token và trạng thái user lúc mở. Biện pháp dự kiến:
+  - Server đóng stream khi token tới `exp`, nên user bị khóa nhận tiếp sự kiện tối đa 15 phút, bằng hạn của token.
+  - Token gửi bằng header, không đưa lên query string, để không nằm trong access log của proxy.
+  - Mỗi user tối đa 5 stream (`429 TOO_MANY_STREAMS`) để một token bị lộ không mở được hàng nghìn kết nối.
+  - Sự kiện chỉ gửi tới stream của đúng `userId`; thông báo của người khác trả `404`; nội dung không có số dư, email, SĐT của bên kia.
+  - Khoảng trống: khóa user không cắt ngay stream đang mở. Nếu cần, khóa user có thể gửi NOTIFY để đóng stream của user đó.
 
 ---
 
@@ -94,6 +100,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Chỉ seed tạo được operator, auditor. `POST /auth/register` luôn tạo `customer`, nên không ai tự nâng vai trò được.
 - Auditor chỉ đọc: được tra cứu tài khoản (Issue #11, không có `balance`) và xem báo cáo đối soát, nhưng bị chặn mọi API ghi.
 - Ở API của customer, dữ liệu của người khác trả `404` thay vì `403`, để không lộ là dữ liệu đó có tồn tại. Quy ước ghi trong `docs/Claude.md`.
+- Chuyển khoản chặn tài khoản quỹ `000000000000` ở cả hai chiều, trả `404` như tài khoản không tồn tại (issue #38). Admin sở hữu quỹ theo seed nhưng không rút được tiền khỏi quỹ qua API của khách hàng, kể cả khi quỹ dương; tiền chỉ ra khỏi quỹ qua luồng nạp tiền của operator, có audit log.
 
 **Bằng chứng:**
 - `backend/test/roles.e2e-spec.ts`: "operator và auditor không được gọi API khóa user (chỉ admin)", "đăng ký mới vẫn chỉ tạo customer, không tự nâng vai trò được".
@@ -101,6 +108,7 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - `backend/test/operator-accounts.e2e-spec.ts`: "phân quyền: operator và admin được, customer và auditor bị 403".
 - `backend/test/operator-account-lookup.e2e-spec.ts` (Issue #11): auditor nhận `200` nhưng không có `balance`, customer bị `403`.
 - `backend/test/reconciliation.e2e-spec.ts`: customer, operator không xem được báo cáo; auditor xem được nhưng không chạy được đối soát.
+- `backend/test/transfer.e2e-spec.ts` (6b) và `backend/test/role-matrix.e2e-spec.ts`: khách chuyển vào quỹ và admin chuyển từ quỹ đang dương đều nhận `404`, số dư không đổi.
 - Guard: `backend/src/auth/roles.guard.ts`.
 
 **Khoảng trống còn lại:** chưa có test tự động quét toàn bộ "mọi endpoint × mọi vai trò". Hiện mỗi endpoint mới tự viết test phân quyền của mình. Có thể sinh bảng test này từ Swagger khi các API của F6 xong.
@@ -119,18 +127,20 @@ Mức rủi ro = khả năng xảy ra × mức tác động, mỗi thứ chia Th
 - Trigger `prevent_ledger_entry_mutation`, `prevent_audit_log_mutation` chặn `UPDATE`, `DELETE`, `TRUNCATE` **kể cả với owner**. Ngoại lệ duy nhất: thành viên của role `ledger_maintainer` hoặc `audit_maintainer` bật `app.ledger_maintenance` hoặc `app.audit_maintenance` trong transaction. Đây là lối thoát có kiểm soát để xử lý sự cố.
 - Hàm trigger cố định `search_path` (pg_temp xếp cuối) để chống tấn công qua `search_path`.
 - Đối soát hằng ngày (F7) phát hiện số dư bị sửa thẳng trong DB mà không qua sổ cái, kể cả khi tổng số dư vẫn bằng 0.
+- **Bảo trì bắt buộc qua script có vết audit (F11 kế thừa từ review threat model):** `npm run db:maintenance -- --scope ledger\|audit --file ops.sql --reason "..." --operator "..."`. Script mở transaction, bật `app.ledger_maintenance`/`app.audit_maintenance`, chạy SQL của file rồi ghi 1 dòng audit (`ledger_maintenance_used` / `audit_maintenance_used`, metadata: ai chạy, lý do, file kèm `fileSha256` checksum nội dung SQL đã chạy) — tất cả commit cùng nhau: SQL lỗi rollback cả log, log được ghi thì SQL đã chạy trong cùng transaction. File không được chứa lệnh điều khiển transaction (`COMMIT`/`END`/`ROLLBACK`/`ABORT`/`BEGIN`/... — PostgreSQL coi `END` = `COMMIT`, `ABORT` = `ROLLBACK`), script từ chối chạy nếu có. Xem `docs/database.md` mục "Bảo trì bắt buộc qua script".
 
 **Bằng chứng:**
 - Migration: `backend/src/database/migrations/1760500000002-RestrictLedgerMutation.ts`, `1760600000002-CreateAuditLogs.ts`.
 - `backend/test/audit.e2e-spec.ts`: "bảo vệ DB: bank_app không có quyền UPDATE/DELETE, owner bị trigger chặn".
 - `backend/test/transfer.e2e-spec.ts` test 1b: sổ cái chỉ cho `INSERT`.
 - `backend/test/reconciliation.e2e-spec.ts` test 2, 3: phát hiện số dư bị sửa thẳng; test 7: ứng dụng không sửa, xóa được báo cáo đối soát.
-- Quy ước: `docs/database.md`, các mục "Sổ cái chỉ thêm dòng", "Audit log chỉ thêm dòng", "User database".
+- `backend/test/maintenance.e2e-spec.ts`: bảo trì qua script ghi vết audit kèm metadata người chạy + lý do; SQL lỗi rollback toàn bộ, không để lại vết cho đợt thất bại.
+- `backend/src/database/maintenance.spec.ts`: unit — đúng chế độ theo scope, audit cùng transaction, thất bại không ghi vết.
+- Quy ước: `docs/database.md`, các mục "Sổ cái chỉ thêm dòng", "Audit log chỉ thêm dòng", "Bảo trì bắt buộc qua script", "User database".
 - Kiểm tra tay: `docs/phase1/kiem-thu-phase-1.md` mục 6.3 đến 6.5.
 
 **Khoảng trống còn lại:**
-- Owner `bank` vẫn là điểm tin cậy duy nhất có thể mở khóa trigger. Đây là thiết kế có chủ đích, vì cần cho dọn dữ liệu test.
-- DB chưa ghi lại ai bật `app.ledger_maintenance` hay `app.audit_maintenance`. Khi chạy thật nên bật log câu lệnh của PostgreSQL (`log_statement`).
+- Owner `bank` vẫn là điểm tin cậy duy nhất có thể mở khóa trigger. Đây là thiết kế có chủ đích, vì cần cho dọn dữ liệu test. Script bảo trì đã ghi vết ai chạy + lý do vào `audit_logs`, nhưng không thể chống owner sửa SQL tay ngoài script — còn lại ở mức chấp nhận, khi chạy thật nên bật `log_statement` của PostgreSQL để có thêm bằng chứng tầng DB.
 
 ---
 

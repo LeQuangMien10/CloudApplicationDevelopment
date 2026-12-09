@@ -114,6 +114,15 @@ erDiagram
   - Chưa có dòng sổ cái: chuyển `failed`, `failure_reason = 'PROCESSING_TIMEOUT'`. Idempotency-Key của giao dịch được gán response `422` để gửi lại có câu trả lời dứt khoát. Ghi audit log `transaction_timed_out`. Tất cả trong một transaction.
   - Đã có dòng sổ cái: giữ nguyên, log cảnh báo để kiểm tra tay. Đối soát cũng báo `ledger_on_not_completed`.
   - Worker chạy mỗi `STUCK_SCAN_INTERVAL_MS` (mặc định 5 phút) và ngay khi khởi động. Chạy tay một lần: `node dist/reconciliation/resolve-stuck-transactions.js`, mã thoát 0 khi xong, 2 khi còn giao dịch cần kiểm tra tay, 1 khi lỗi.
+- **Thông báo (TV3, F13, hướng phát triển, chưa làm, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md)):**
+  - **Ghi trong cùng DB transaction** với chuyển khoản hoặc nạp tiền, ngay trước commit, qua `NotificationsService` nhận `manager`: `INSERT notifications ... ON CONFLICT DO NOTHING` cho người nhận, rồi `SELECT pg_notify('notifications', ...)`. Rollback thì không có dòng thông báo và PostgreSQL không gửi NOTIFY. Giao dịch `failed` và gửi lại cùng `Idempotency-Key` không ghi gì.
+  - Người nhận có một dòng `TRANSFER_RECEIVED` hoặc `DEPOSIT_RECEIVED`. Người gửi chỉ nhận NOTIFY `balance`, không có dòng trong bảng. Chuyển giữa hai tài khoản của cùng một user cũng không tạo dòng.
+  - `UNIQUE (transaction_id, user_id, type)` để ghi lại không tạo thông báo trùng. Khóa ngoại tới `users`, `transactions`.
+  - `data` (jsonb): `accountId`, `amount`, `balanceAfter`, `description`, và với chuyển khoản thêm `counterpartyName`, `counterpartyAccountNumber`. Tiền là chuỗi `numeric(18,2)`. Chỉ chứa số dư **của người nhận thông báo**, không bao giờ chứa số dư, email, SĐT của bên kia.
+  - Index `(user_id, created_at DESC)` cho danh sách. Partial index `(user_id) WHERE read_at IS NULL` để đếm chưa đọc.
+  - **Quyền:** `banking_app` có `SELECT`, `INSERT`, và `UPDATE` **chỉ trên** `read_at`. Lộ credential của app cũng không sửa được nội dung thông báo. Không có `DELETE`, dọn dòng cũ làm sau. Đánh dấu đã đọc dùng `UPDATE ... SET read_at = now() WHERE read_at IS NULL`, không dùng `save()`. Không ghi audit log.
+  - **Kênh NOTIFY `notifications`:** payload là JSON `{ userId, event, data }`, dưới giới hạn 8000 byte của PostgreSQL. `LISTEN/NOTIFY` không cần `GRANT`. Backend giữ **một** kết nối `pg` riêng để `LISTEN`, ngoài pool của TypeORM.
+  - **Dọn dữ liệu test:** `notifications` có khóa ngoại tới `transactions` và `users`. Xóa `notifications` (bằng owner) trước khi xóa giao dịch hay user của test.
 
 ## User database
 
@@ -125,6 +134,7 @@ erDiagram
 - Tạo hoặc cập nhật `bank_app`: `npm run db:app-user`, chạy sau `migration:run`. Docker tự chạy bước này khi container khởi động.
 - **Migration tạo bảng mới phải tự `GRANT` cho `banking_app`**, nếu không backend sẽ lỗi `permission denied`.
 - Muốn sửa hoặc xóa sổ cái (dọn dữ liệu test, xử lý sự cố) phải dùng user thuộc role `ledger_maintainer` và bật `app.ledger_maintenance` trong transaction. Xem `backend/test/support/owner-data-source.ts`.
+- **Bảo trì bắt buộc qua script để có vết audit** (F-threat-model risk 4): `npm run db:maintenance -- --scope ledger\|audit --file ops.sql --reason "..." --operator "..."`. Script mở transaction, bật chế độ bảo trì, chạy SQL của file rồi ghi 1 dòng audit (`ledger_maintenance_used` / `audit_maintenance_used`, metadata: operator, reason, file, `fileSha256` checksum nội dung SQL đã chạy — file sửa sau đó thì vết vẫn còn nói được đã chạy gì) — tất cả commit cùng nhau: SQL lỗi thì rollback cả log, log được ghi thì bắt buộc SQL đã chạy trong cùng transaction. Chạy bằng user owner (`bank`). Audit của đợt bảo trì thất bại không được ghi, trừ khi cần truy vết thì xem log stderr của script. File SQL **không được chứa lệnh điều khiển transaction** (`BEGIN`/`START TRANSACTION`/`COMMIT`/`END`/`ABORT`/`ROLLBACK`/`SAVEPOINT`/`RELEASE`/`PREPARE TRANSACTION`) — script từ chối chạy; PostgreSQL coi `END` = `COMMIT`, `ABORT` = `ROLLBACK` nên cả hai đều bị chặn, còn `CASE ... END` là biểu thức trong câu lệnh nên không bị chặn nhầm. COMMIT giữa file sẽ commit phần trước mà không có vết audit, phá bảo chứng một transaction.
 
 ## Phase 2 (dự kiến)
 
@@ -139,6 +149,7 @@ Người phụ trách được chỉnh khi làm và cập nhật mục này tron
 | Bảng `outbox_events` | **Xong tuần 8:** thêm cột `last_error`. Chuyển khoản ghi sự kiện, worker lấy và xử lý, xem mục "Outbox" và "Worker xử lý outbox" ở trên | TV3 | 8 |
 | Bảng `fraud_flags` | **Xong tuần 8:** worker gắn cờ, operator xem và xử lý qua API, xem mục "Luật bất thường" ở trên | TV3 | 8 |
 | Bảng `reconciliation_reports` | **Xong tuần 8:** xem mục "Đối soát" ở trên | TV1 | 8 |
+| Bảng `notifications` | **Hoãn, hướng phát triển:** migration `CreateNotifications`, xem mục "Thông báo" ở trên | TV3 | 13 |
 
 **Quy tắc cho migration Phase 2:**
 - Bảng mới phải `GRANT` cho `banking_app`. Bảng chỉ thêm dòng (`audit_logs`) chỉ cấp `SELECT`, `INSERT`, kèm trigger chặn sửa, xóa.
