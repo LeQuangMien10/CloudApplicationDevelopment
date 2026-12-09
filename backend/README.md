@@ -114,6 +114,8 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/work" -w /work grafana/k6 run 
 
 Trên Linux, macOS thay `$(pwd -W)` bằng `$(pwd)`, bỏ `MSYS_NO_PATHCONV=1`, và thêm `--add-host=host.docker.internal:host-gateway`.
 
+Chạy vào server thật (EC2) thì dùng `test/load/k6/remote/`: tạo user qua API thay vì ghi DB, xem [README](test/load/k6/remote/README.md).
+
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `RATE` | `60` | Request mỗi giây. SRS đo ở 12, 60, 120 |

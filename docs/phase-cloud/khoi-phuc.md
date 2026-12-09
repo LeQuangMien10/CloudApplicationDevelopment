@@ -11,8 +11,8 @@ Công cụ:
 ## Cách chạy một kịch bản
 
 1. Mở Grafana, đặt khoảng thời gian 15 phút gần nhất.
-2. Ở cửa sổ khác chạy tải nền mức 1× để thấy ảnh hưởng tới người dùng (loadtest/README.md):
-   `k6 run -e BASE=https://<DOMAIN> -e RATE=12 -e DURATION=3m -e LABEL=chaos-<service> loadtest/banking.js`
+2. Ở cửa sổ khác chạy tải nền mức 1× để thấy ảnh hưởng tới người dùng (backend/test/load/k6/remote/README.md):
+   `k6 run -e BASE=https://<DOMAIN> -e RATE=12 -e DURATION=3m -e LABEL=chaos-<service> backend/test/load/k6/remote/banking.js`
 3. Sau khoảng 30 giây: `bash infra/chaos.sh <service>`.
 4. Ghi kết quả vào bảng ở cuối file: thời gian khôi phục, số request lỗi (k6), tổng số dư, ảnh dashboard.
 

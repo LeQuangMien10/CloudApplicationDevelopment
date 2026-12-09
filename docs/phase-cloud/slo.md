@@ -11,7 +11,7 @@ Phụ trách: TV5 Hiếu. Mục tiêu lấy từ [SRS](../srs/README.md) mục 1
 | Tỷ lệ lỗi | 5xx < **1%** số request | Panel "Tỷ lệ lỗi 5xx" | Số request 5xx chia tổng request, cửa sổ 5 phút. 4xx (sai dữ liệu, 401, 429) là lỗi phía khách, không tính |
 | Sẵn sàng | **99,5%** mỗi tháng | UptimeRobot (từ Internet), panel "Backend up" | Tỷ lệ lần kiểm tra `GET https://<DOMAIN>/api/health` mỗi phút trả 200 |
 
-Độ trễ đo **phía server** (từ lúc backend nhận request tới lúc trả xong), không gồm mạng giữa khách và server. Số k6 đo từ máy khách thì cao hơn, xem [loadtest/README.md](../../loadtest/README.md).
+Độ trễ đo **phía server** (từ lúc backend nhận request tới lúc trả xong), không gồm mạng giữa khách và server. Số k6 đo từ máy khách thì cao hơn, xem [backend/test/load/k6/remote/README.md](../../backend/test/load/k6/remote/README.md).
 
 ## Error budget
 

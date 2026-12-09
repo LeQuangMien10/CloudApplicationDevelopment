@@ -15,5 +15,5 @@ Phụ trách: TV5, TV1 hỗ trợ load test và chi phí.
 | Backup DB, diễn tập khôi phục | 9 | Script xong, đã diễn tập ở local. Chờ S3, cron và diễn tập trên EC2 |
 | Terraform | 9 | Chưa làm |
 | Dashboard, SLO | 10 | Xong ở local (`/api/metrics`, Prometheus, Grafana, `slo.md`). Chờ bật trên EC2, UptimeRobot |
-| Load test, kịch bản kill container | 10 | Load test k6 đo ở local xong ([ket-qua-load-test.md](../phase2/ket-qua-load-test.md)). Script chạy trên server (`loadtest/`) và kill container (`infra/chaos.sh`, `khoi-phuc.md`) xong, chờ chạy trên EC2 cùng Miền |
+| Load test, kịch bản kill container | 10 | Load test k6 đo ở local xong ([ket-qua-load-test.md](../phase2/ket-qua-load-test.md)). Script chạy trên server (`backend/test/load/k6/remote/`) và kill container (`infra/chaos.sh`, `khoi-phuc.md`) xong, chờ chạy trên EC2 cùng Miền |
 | Mô hình chi phí | 12 | Chưa làm |
