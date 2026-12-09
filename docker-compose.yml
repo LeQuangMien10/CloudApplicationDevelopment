@@ -1,4 +1,5 @@
 # Chạy toàn bộ: docker compose up -d --build (db, backend, worker, scoring, frontend, caddy)
+# Thêm giám sát (Prometheus, Grafana): docker compose --profile monitoring up -d --build
 # Chỉ chạy DB để dev backend trên máy: docker compose up -d db
 # Giao diện: https://localhost (Caddy, chứng chỉ tự ký) hoặc http://localhost:8080 (nginx trực tiếp)
 # Trên server: đặt DOMAIN trong .env, Caddy tự xin chứng chỉ Let's Encrypt cho domain đó
@@ -108,7 +109,85 @@ services:
       - frontend
     restart: unless-stopped
 
+  # ---- Giám sát (docs/phase-cloud/slo.md, infra/README.md mục "Giám sát") ----
+  # Chỉ chạy khi bật profile: docker compose --profile monitoring up -d
+  # Không service nào mở cổng ra ngoài. Grafana chỉ nghe ở 127.0.0.1:3001, xem qua SSH tunnel.
+  # Có giới hạn RAM để giám sát không giành RAM của app trên máy 2 GB.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: banking-prometheus
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    mem_limit: 256m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    container_name: banking-grafana
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Bắt buộc đặt GRAFANA_ADMIN_PASSWORD trong .env trên server
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin-dev-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    mem_limit: 192m
+    restart: unless-stopped
+
+  # RAM, CPU của từng container (mức tải trong 4 golden signals)
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    container_name: banking-cadvisor
+    profiles: [monitoring]
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --disable_metrics=disk,diskIO,network,tcp,udp,percpu,sched,process,hugetlb,referenced_memory,cpu_topology,resctrl
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    devices:
+      - /dev/kmsg
+    privileged: true
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # RAM, swap, CPU, ổ đĩa của cả máy
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: banking-node-exporter
+    profiles: [monitoring]
+    command:
+      - --path.rootfs=/host
+    volumes:
+      - /:/host:ro
+    pid: host
+    mem_limit: 64m
+    restart: unless-stopped
+
 volumes:
   pgdata:
   caddy_data:
   caddy_config:
+  prometheus_data:
+  grafana_data:

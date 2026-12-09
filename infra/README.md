@@ -9,7 +9,7 @@ Phụ trách: **TV5 Hiếu**.
 | Health check | `backend/src/health/health.controller.ts` | `GET /api/health` trả `{ status: 'ok', db: 'up' }`, DB lỗi thì trả 503 `DB_UNAVAILABLE` |
 | Image backend | `backend/Dockerfile` | Multi-stage, `node:22-slim`. Khi container khởi động sẽ chạy migration, tạo DB user cho app (`create-app-user.js`) rồi mới start app |
 | Image frontend | `frontend/Dockerfile`, `frontend/nginx.conf` | Build bằng Vite, phục vụ bằng nginx. nginx chuyển `/api/` sang `backend:3000`, nên frontend gọi API cùng địa chỉ, không cần CORS và không phải build lại khi IP server đổi |
-| Chạy local | `docker-compose.yml` | Service `db`, `backend`, `worker`, `scoring`, `frontend`, `caddy`. Backend chờ DB healthy rồi mới chạy |
+| Chạy local | `docker-compose.yml` | Service `db`, `backend`, `worker`, `scoring`, `frontend`, `caddy`; giám sát (`prometheus`, `grafana`, `cadvisor`, `node-exporter`) trong profile `monitoring`. Backend chờ DB healthy rồi mới chạy |
 | Worker | service `worker` | Cùng image với backend, chạy `node dist/worker.js`: xử lý outbox (F5), luật gian lận (F6), đối soát mỗi ngày và quét giao dịch treo (F7). Chờ backend healthy (migration xong, đã có `bank_app`) rồi mới chạy. Không mở cổng, tắt healthcheck HTTP của image |
 | Chấm điểm AI | service `scoring` | Build từ `./ai` (FastAPI, Isolation Forest, model train lúc build), healthcheck có sẵn trong image. Không mở cổng, kể cả `127.0.0.1`: chỉ worker gọi `http://scoring:8000`. Worker cố ý không chờ `scoring` healthy, nên `docker compose stop scoring` thì worker vẫn chạy và gắn cờ bằng luật. RAM khoảng 100 MB |
 | HTTPS | `infra/Caddyfile`, service `caddy` | Caddy đứng trước nginx, tự xin và gia hạn chứng chỉ Let's Encrypt cho `DOMAIN`, tự chuyển HTTP sang HTTPS. Chỉ Caddy mở cổng ra ngoài (80, 443), các service khác chỉ nghe ở `127.0.0.1` |
@@ -61,6 +61,77 @@ Cách làm: một máy EC2 Ubuntu chạy `docker compose`, giống như chạy l
 Không xóa volume `caddy_data` (đừng dùng `docker compose down -v` trên server): nó chứa chứng chỉ, xóa đi thì Caddy phải xin lại, Let's Encrypt giới hạn 5 lần mỗi tuần cho cùng một domain.
 
 Cập nhật bản mới: `git pull && docker compose up -d --build`. Migration tự chạy khi container khởi động.
+
+## Giám sát
+
+SLO, cách tính và error budget: [docs/phase-cloud/slo.md](../docs/phase-cloud/slo.md).
+
+| Thành phần | Việc | RAM tối đa |
+|---|---|---|
+| Backend `GET /api/metrics` | Độ trễ, lưu lượng, lỗi theo route (`http_request_duration_seconds`), RAM và event loop của Node, tồn đọng outbox. Caddy chặn đường dẫn này từ Internet (`404`), Prometheus đọc trong mạng docker | — |
+| `prometheus` | Lấy số mỗi 15 giây, giữ 7 ngày (tối đa 1 GB) | 256 MB |
+| `grafana` | Dashboard "Banking: 4 golden signals và SLO" (file `infra/monitoring/grafana/dashboards/banking.json`), datasource tạo sẵn | 192 MB |
+| `cadvisor` | RAM, CPU từng container. Trên Docker Desktop (macOS) không đọc được container, panel RAM/CPU container trống; trên Linux (EC2) cần kiểm tra lại khi bật lần đầu | 128 MB |
+| `node-exporter` | RAM, swap, CPU, ổ đĩa của máy | 64 MB |
+
+Bốn service này thuộc **profile `monitoring`**, không chạy khi `docker compose up` bình thường:
+
+```bash
+docker compose --profile monitoring up -d       # bật
+docker compose --profile monitoring stop prometheus grafana cadvisor node-exporter   # tắt
+```
+
+Trên server đặt `GRAFANA_ADMIN_PASSWORD` trong `.env` trước khi bật (đăng nhập bằng `admin`). Grafana chỉ nghe ở `127.0.0.1:3001`, không mở cổng nào trên security group. Xem từ máy mình qua SSH tunnel:
+
+```bash
+ssh -i ~/Downloads/banking-key.pem -L 3001:localhost:3001 ubuntu@<Elastic IP>
+```
+
+rồi mở http://localhost:3001 → Dashboards → Banking. Local: http://localhost:3001, mật khẩu mặc định `admin-dev-only`.
+
+Workflow deploy chạy `docker compose up -d` không có profile, nên không bật hay tắt giám sát. Sửa dashboard: sửa file JSON trong repo (Grafana không cho lưu trên giao diện), rồi `docker compose --profile monitoring restart grafana`.
+
+**Uptime từ Internet (UptimeRobot, miễn phí):** tạo monitor HTTP(s) cho `https://<DOMAIN>/api/health`, mỗi 1 phút, từ khóa `"status":"ok"`, cảnh báo qua email nhóm sau 2 lần lỗi. Số % uptime của UptimeRobot là số đo SLO sẵn sàng 99,5%.
+
+## Backup và khôi phục
+
+Mục tiêu (docs/srs): mất tối đa **1 giờ** dữ liệu, khôi phục trong **30 phút**.
+
+| File | Việc |
+|---|---|
+| `infra/backup.sh` | `pg_dump -Fc` vào `BACKUP_DIR` (mặc định `~/backups`), kiểm tra file đọc được, đẩy lên S3 nếu có `BACKUP_S3_BUCKET`, xóa bản trên máy cũ hơn `BACKUP_KEEP_HOURS` giờ |
+| `infra/restore.sh <file \| s3://... \| latest>` | Hỏi xác nhận, dừng backend và worker, `pg_restore --clean --single-transaction` (lỗi thì giữ nguyên dữ liệu cũ), bật lại, chờ `/api/health`, in số giao dịch và tổng số dư |
+
+### Cài đặt trên server (một lần)
+
+1. **S3:** tạo bucket riêng (ví dụ `insecurebanking-backup-<account id>`, region như EC2), bật *Block all public access*. Thêm Lifecycle rule xóa object sau 7 ngày.
+2. **IAM role cho EC2:** IAM → Roles → *Create role* → *AWS service: EC2*, tên `banking-ec2-backup`, inline policy:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"], "Resource": "arn:aws:s3:::<bucket>/*" },
+       { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::<bucket>" }
+     ]
+   }
+   ```
+   EC2 → chọn máy → *Actions → Security → Modify IAM role* → chọn role này. Máy tự có quyền, không lưu access key trên server.
+3. Trên server: `sudo snap install aws-cli --classic`, thêm `BACKUP_S3_BUCKET=<bucket>` vào `.env`, chạy thử `bash infra/backup.sh`.
+4. Cron mỗi giờ (`crontab -e`):
+   ```
+   0 * * * * bash /home/ubuntu/CloudApplicationDevelopment/infra/backup.sh >> /home/ubuntu/backups/backup.log 2>&1
+   ```
+
+### Khôi phục
+
+```bash
+bash infra/restore.sh latest                                  # bản mới nhất trên máy
+bash infra/restore.sh s3://<bucket>/banking-<thời gian>.dump  # bản trên S3, khi máy cũ mất
+```
+
+**Dựng máy mới:** làm theo mục "Deploy lên cloud" tới bước `docker compose up -d --build`, sau đó mới restore. Backend khởi động sẽ tạo role `banking_app`; role thuộc cả cluster nên không có trong file backup, thiếu role thì `pg_restore` báo `role "banking_app" does not exist` và không thay đổi gì.
+
+Đã diễn tập ở local (07/12, 23 giao dịch): khôi phục 11 giây từ lúc dừng backend tới khi `/api/health` ok, giao dịch tạo sau lần backup bị mất (đúng RPO), tổng số dư bằng 0. Diễn tập trên EC2 ghi ở [docs/phase-cloud/khoi-phuc.md](../docs/phase-cloud/khoi-phuc.md).
 
 ## Database: user owner và user app
 

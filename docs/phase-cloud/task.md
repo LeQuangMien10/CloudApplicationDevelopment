@@ -12,8 +12,8 @@ Phụ trách: TV5, TV1 hỗ trợ load test và chi phí.
 | Service `worker` trong compose | 8 | Xong |
 | Service `scoring` trong compose (ai.md mục 12 bước 6) | 11 | Xong ở local, chờ đo RAM trên EC2 |
 | Tách bước migration, secret ngoài repo | 9 | Chưa làm |
-| Backup DB, diễn tập khôi phục | 9 | Chưa làm |
+| Backup DB, diễn tập khôi phục | 9 | Script xong, đã diễn tập ở local. Chờ S3, cron và diễn tập trên EC2 |
 | Terraform | 9 | Chưa làm |
-| Dashboard, SLO | 10 | Chưa làm |
-| Load test, kịch bản kill container | 10 | Chưa làm |
+| Dashboard, SLO | 10 | Xong ở local (`/api/metrics`, Prometheus, Grafana, `slo.md`). Chờ bật trên EC2, UptimeRobot |
+| Load test, kịch bản kill container | 10 | Script xong (`loadtest/`, `infra/chaos.sh`, `khoi-phuc.md`). Chờ chạy trên EC2 cùng Miền |
 | Mô hình chi phí | 12 | Chưa làm |
