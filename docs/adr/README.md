@@ -39,6 +39,6 @@ Mất gì, rủi ro gì.
 | [006](006-deploy-ec2-docker-compose.md) | Deploy lên một máy EC2 chạy docker compose | Chờ TV5 bổ sung | TV1, TV5 |
 | [007](007-outbox-postgresql.md) | Hàng đợi bằng bảng outbox trong PostgreSQL | Đã chốt | TV1, TV3 |
 | [008](008-luat-ket-hop-isolation-forest.md) | Phát hiện bất thường bằng luật kết hợp Isolation Forest, không dùng LLM | Đề xuất | TV1 |
-| [009](009-thong-bao-realtime-sse-pg-notify.md) | Thông báo realtime bằng SSE và PostgreSQL LISTEN/NOTIFY | Đề xuất | TV3 |
+| [009](009-thong-bao-realtime-sse-pg-notify.md) | Thông báo realtime bằng SSE và PostgreSQL LISTEN/NOTIFY | Hoãn, hướng phát triển | TV3 |
 
 Đặt tên file `NNN-ten-ngan.md`. Quyết định thay đổi thì viết ADR mới, ADR cũ đổi trạng thái thành "Thay thế bởi ADR-xxx".

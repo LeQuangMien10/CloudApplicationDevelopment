@@ -14,8 +14,6 @@ erDiagram
   users ||..o{ login_attempts : "theo SĐT hoặc email của user"
   transactions ||--o{ fraud_flags : "cảnh báo"
   users |o--o{ fraud_flags : "xử lý"
-  users ||--o{ notifications : "nhận"
-  transactions ||--o{ notifications : ""
 ```
 
 ## Các bảng
@@ -33,7 +31,6 @@ erDiagram
 | `login_attempts` | id, email_norm, ip, success, created_at | Bằng chứng các lần thử đăng nhập để khóa đăng nhập sai nhiều lần (F9). **Chỉ thêm dòng** bằng quyền: `banking_app` chỉ có `SELECT, INSERT`, không cần trigger. Index `(email_norm, created_at DESC)`. Không có FK tới users để vẫn ghi được cả identifier không tồn tại. *Từ F12: cột `email_norm` là khóa của bộ đếm theo tài khoản: SĐT E.164 của user, không có SĐT thì email (chữ thường). Identifier không khớp tài khoản nào thì ghi identifier đã chuẩn hóa. Schema không đổi* |
 | `otp_codes` | id, phone, code_hash, purpose, attempts, consumed_at, expires_at, request_ip, created_at | Mã OTP đăng ký bằng SĐT (F11). Mã lưu bcrypt hash, dùng một lần (`consumed_at`), sai 5 lần thì vô hiệu (`attempts`). `banking_app` có `SELECT, INSERT, UPDATE` (tăng attempts, đánh dấu consumed_at), không có DELETE — dòng cũ vô hại vì mọi truy vấn lọc theo `expires_at`/`consumed_at`. Index `(phone, created_at DESC)` |
 | `fraud_flags` | id, transaction_id, rule_code, score, status, reviewed_by, reviewed_at, note, created_at | Cảnh báo giao dịch bất thường (F6), mỗi luật trúng một dòng. status: open, confirmed, dismissed. Xem chi tiết bên dưới |
-| `notifications` | id, user_id, type, transaction_id, data (jsonb), read_at, created_at | Hộp thông báo (F13, dự kiến). type: `TRANSFER_RECEIVED`, `DEPOSIT_RECEIVED`. Xem chi tiết bên dưới |
 
 ## Quy tắc quan trọng
 
@@ -117,7 +114,7 @@ erDiagram
   - Chưa có dòng sổ cái: chuyển `failed`, `failure_reason = 'PROCESSING_TIMEOUT'`. Idempotency-Key của giao dịch được gán response `422` để gửi lại có câu trả lời dứt khoát. Ghi audit log `transaction_timed_out`. Tất cả trong một transaction.
   - Đã có dòng sổ cái: giữ nguyên, log cảnh báo để kiểm tra tay. Đối soát cũng báo `ledger_on_not_completed`.
   - Worker chạy mỗi `STUCK_SCAN_INTERVAL_MS` (mặc định 5 phút) và ngay khi khởi động. Chạy tay một lần: `node dist/reconciliation/resolve-stuck-transactions.js`, mã thoát 0 khi xong, 2 khi còn giao dịch cần kiểm tra tay, 1 khi lỗi.
-- **Thông báo (TV3, F13, dự kiến, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md)):**
+- **Thông báo (TV3, F13, hướng phát triển, chưa làm, [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md)):**
   - **Ghi trong cùng DB transaction** với chuyển khoản hoặc nạp tiền, ngay trước commit, qua `NotificationsService` nhận `manager`: `INSERT notifications ... ON CONFLICT DO NOTHING` cho người nhận, rồi `SELECT pg_notify('notifications', ...)`. Rollback thì không có dòng thông báo và PostgreSQL không gửi NOTIFY. Giao dịch `failed` và gửi lại cùng `Idempotency-Key` không ghi gì.
   - Người nhận có một dòng `TRANSFER_RECEIVED` hoặc `DEPOSIT_RECEIVED`. Người gửi chỉ nhận NOTIFY `balance`, không có dòng trong bảng. Chuyển giữa hai tài khoản của cùng một user cũng không tạo dòng.
   - `UNIQUE (transaction_id, user_id, type)` để ghi lại không tạo thông báo trùng. Khóa ngoại tới `users`, `transactions`.
@@ -152,7 +149,7 @@ Người phụ trách được chỉnh khi làm và cập nhật mục này tron
 | Bảng `outbox_events` | **Xong tuần 8:** thêm cột `last_error`. Chuyển khoản ghi sự kiện, worker lấy và xử lý, xem mục "Outbox" và "Worker xử lý outbox" ở trên | TV3 | 8 |
 | Bảng `fraud_flags` | **Xong tuần 8:** worker gắn cờ, operator xem và xử lý qua API, xem mục "Luật bất thường" ở trên | TV3 | 8 |
 | Bảng `reconciliation_reports` | **Xong tuần 8:** xem mục "Đối soát" ở trên | TV1 | 8 |
-| Bảng `notifications` | **Dự kiến:** migration `CreateNotifications`, xem mục "Thông báo" ở trên | TV3 | 13 |
+| Bảng `notifications` | **Hoãn, hướng phát triển:** migration `CreateNotifications`, xem mục "Thông báo" ở trên | TV3 | 13 |
 
 **Quy tắc cho migration Phase 2:**
 - Bảng mới phải `GRANT` cho `banking_app`. Bảng chỉ thêm dòng (`audit_logs`) chỉ cấp `SELECT`, `INSERT`, kèm trigger chặn sửa, xóa.
