@@ -31,7 +31,7 @@ resource "aws_vpc_security_group_ingress_rule" "ssh" {
 # Cổng 80 phải mở để Let's Encrypt xác minh domain, Caddy chuyển sang HTTPS
 resource "aws_vpc_security_group_ingress_rule" "http" {
   security_group_id = aws_security_group.web.id
-  description       = "HTTP (Let's Encrypt, chuyen sang HTTPS)"
+  description       = "HTTP (Lets Encrypt, chuyen sang HTTPS)"
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
