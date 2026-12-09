@@ -1,6 +1,6 @@
 # ADR-009: Thông báo realtime bằng SSE và PostgreSQL LISTEN/NOTIFY
 
-- Trạng thái: Đề xuất
+- Trạng thái: Hoãn, hướng phát triển. Không kịp làm trước hạn nộp đồ án, chưa có code
 - Ngày: 08/12/2026
 - Người viết: TV3
 
@@ -70,3 +70,4 @@ Cả hai bước làm qua `NotificationsService` nhận `manager` của transact
 - `notifications` lớn dần. `banking_app` không có `DELETE`; việc dọn để sau, giống `outbox_events`.
 - Đánh dấu đã đọc không ghi audit log: đây không phải thao tác nghiệp vụ, ghi vào thì `audit_logs` toàn dòng vô nghĩa.
 - Stream bị đóng mỗi 15 phút (theo `exp` của token), client phải kết nối lại. Chấp nhận để giữ đúng tính chất thu hồi token của threat-model rủi ro 2.
+- `pg_notify` trong transaction làm các commit phải xếp hàng. Lúc commit, transaction có NOTIFY phải lấy một khóa chung cho cả cluster và giữ tới khi ghi WAL xong, trong khi vẫn đang khóa dòng của hai tài khoản. Thông lượng chuyển khoản khi đó bị giới hạn khoảng 1 chia cho thời gian một commit. Nếu k6 cho thấy p95 tăng rõ, gọi `pg_notify` ngay sau commit bằng một câu riêng: vẫn chỉ báo tiền đã commit, đổi lại backend chết giữa hai bước thì mất sự kiện realtime, thông báo vẫn còn trong bảng. Tài liệu của PostgreSQL không nhắc tới khóa này ([báo cáo thiếu docs](https://www.postgresql.org/message-id/175222328116.3157497.2260121997954044239@wrigleys.postgresql.org)).

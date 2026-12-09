@@ -40,18 +40,20 @@ Thay đổi ở API cũ:
 - **Xong (F9, TV2):** đăng nhập giới hạn **5 lần/phút theo IP**, chuyển khoản **30 lần/phút theo user**, vượt thì `429 RATE_LIMITED` kèm `details.retryAfter` (giây). Sai mật khẩu đủ **5 lần trong 15 phút** thì tạm khóa đăng nhập: thử lại (kể cả đúng mật khẩu) trả `423 LOGIN_TEMPORARILY_LOCKED` cho đến khi lần sai cũ nhất rời khỏi cửa sổ 15 phút. Đăng nhập thành công đưa bộ đếm về 0. Chi tiết xem mục `POST /api/auth/login`.
 - **Chỉnh lại cho khớp code (PR #35):** staff (operator, auditor, admin) **không xem được giao dịch của khách** qua API khách — `GET /api/transactions` và `GET /api/transactions/:id` tra cứu theo tài khoản sở hữu, staff không sở hữu tài khoản nào nên nhận `404 ACCOUNT_NOT_FOUND` / `404 TRANSACTION_NOT_FOUND` (admin chỉ thấy giao dịch của tài khoản quỹ mình sở hữu). Khi cần điều tra, staff dùng `audit-logs`, `operator/fraud-flags`, `reconciliation`. api.md trước đây ghi "Operator, Auditor xem được giao dịch của mọi tài khoản" nhưng tính năng này chưa từng được implement (hành vi từ Phase 1) — quyết định giữ code, sửa docs khớp; nếu sau này cần staff view thì làm như tính năng mới có spec riêng. Ma trận đầy đủ: [ma-tran-endpoint-vai-tro.md](ma-tran-endpoint-vai-tro.md).
 
-## API thông báo (F13, dự kiến)
+## API thông báo (F13, hướng phát triển, chưa làm)
+
+**Chưa có trong code.** F13 hoãn vì không kịp trước hạn nộp đồ án. Mục này giữ lại thiết kế cho hướng phát triển.
 
 Thông báo realtime khi có tiền vào và hộp thông báo. Thiết kế: [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md). Mọi endpoint chỉ cần đăng nhập (`JwtAuthGuard`), mỗi user chỉ thấy thông báo của mình. Staff không có tài khoản nên luôn nhận danh sách rỗng.
 
 | Method | Endpoint | Ai gọi | Mô tả | Phụ trách | Trạng thái |
 |---|---|---|---|---|---|
-| GET | `/api/notifications?page=&limit=&unreadOnly=` | Đã đăng nhập | Hộp thông báo, mới nhất trước, kèm `unreadCount` | TV3 | Dự kiến |
-| PATCH | `/api/notifications/:id/read` | Đã đăng nhập | Đánh dấu một thông báo đã đọc | TV3 | Dự kiến |
-| POST | `/api/notifications/read-all` | Đã đăng nhập | Đánh dấu tất cả đã đọc | TV3 | Dự kiến |
-| GET | `/api/notifications/stream` | Đã đăng nhập | Server-Sent Events: thông báo mới, số dư mới | TV3 | Dự kiến |
+| GET | `/api/notifications?page=&limit=&unreadOnly=` | Đã đăng nhập | Hộp thông báo, mới nhất trước, kèm `unreadCount` | TV3 | Chưa làm |
+| PATCH | `/api/notifications/:id/read` | Đã đăng nhập | Đánh dấu một thông báo đã đọc | TV3 | Chưa làm |
+| POST | `/api/notifications/read-all` | Đã đăng nhập | Đánh dấu tất cả đã đọc | TV3 | Chưa làm |
+| GET | `/api/notifications/stream` | Đã đăng nhập | Server-Sent Events: thông báo mới, số dư mới | TV3 | Chưa làm |
 
-Thay đổi ở API cũ, không đổi request hay response:
+Khi làm F13 sẽ thay đổi ở API cũ, không đổi request hay response (hiện chưa có):
 - `POST /api/transactions/transfer` thành công: tạo thông báo `TRANSFER_RECEIVED` cho người nhận, gửi sự kiện `balance` cho cả hai bên. Gửi lại cùng `Idempotency-Key` và giao dịch `failed` thì không tạo, không gửi gì.
 - `POST /api/operator/accounts/:id/deposit` thành công: tạo thông báo `DEPOSIT_RECEIVED` và gửi sự kiện `balance` cho chủ tài khoản được nạp.
 
@@ -378,7 +380,7 @@ Giao dịch `failed` (F4) chỉ hiện trong lịch sử của **bên gửi**, b
 
 **`GET /api/transactions/:id`** → `200`, cùng dạng một phần tử trong `transactions` ở trên. Chỉ bên gửi và bên nhận xem được, người khác nhận `404 TRANSACTION_NOT_FOUND`. Giao dịch `failed` chỉ bên gửi xem được, bên nhận cũng nhận `404`.
 
-**`GET /api/notifications?page=1&limit=20&unreadOnly=false`** → `200` (F13). `limit` mặc định 20, tối đa 50. `unreadOnly=true` chỉ lấy thông báo chưa đọc. `unreadCount` luôn là tổng số chưa đọc, không phụ thuộc trang và bộ lọc, để Navbar hiện badge chỉ bằng một lần gọi.
+**`GET /api/notifications?page=1&limit=20&unreadOnly=false`** → `200` (F13, chưa làm). `limit` mặc định 20, tối đa 50. `unreadOnly=true` chỉ lấy thông báo chưa đọc. `unreadCount` luôn là tổng số chưa đọc, không phụ thuộc trang và bộ lọc, để Navbar hiện badge chỉ bằng một lần gọi.
 
 ```json
 { "notifications": [
@@ -394,15 +396,15 @@ Giao dịch `failed` (F4) chỉ hiện trong lịch sử của **bên gửi**, b
 - `DEPOSIT_RECEIVED` không có `counterparty*`: tiền đến từ tài khoản quỹ, không lộ tên operator đã nạp.
 - Tiền luôn là chuỗi `numeric(18,2)`.
 
-**`PATCH /api/notifications/:id/read`** → `200` (F13). Không có body. Trả thông báo sau khi cập nhật, cùng dạng một phần tử ở trên. Thông báo đã đọc thì giữ nguyên `readAt` cũ, vẫn `200`. Thông báo không tồn tại hoặc của người khác thì `404 NOTIFICATION_NOT_FOUND`. Không ghi audit log.
+**`PATCH /api/notifications/:id/read`** → `200` (F13, chưa làm). Không có body. Trả thông báo sau khi cập nhật, cùng dạng một phần tử ở trên. Thông báo đã đọc thì giữ nguyên `readAt` cũ, vẫn `200`. Thông báo không tồn tại hoặc của người khác thì `404 NOTIFICATION_NOT_FOUND`. Không ghi audit log.
 
-**`POST /api/notifications/read-all`** → `200` (F13). Không có body. Đánh dấu mọi thông báo chưa đọc của mình, không ghi audit log.
+**`POST /api/notifications/read-all`** → `200` (F13, chưa làm). Không có body. Đánh dấu mọi thông báo chưa đọc của mình, không ghi audit log.
 
 ```json
 { "updated": 3 }
 ```
 
-**`GET /api/notifications/stream`** → `200`, `Content-Type: text/event-stream` (F13). Gửi token bằng header `Authorization: Bearer` như mọi API khác. Frontend đọc bằng `fetch`, không dùng `EventSource` vì `EventSource` không gửi được header. Không truyền token qua query string.
+**`GET /api/notifications/stream`** → `200`, `Content-Type: text/event-stream` (F13, chưa làm). Gửi token bằng header `Authorization: Bearer` như mọi API khác. Frontend đọc bằng `fetch`, không dùng `EventSource` vì `EventSource` không gửi được header. Không truyền token qua query string.
 
 ```
 event: notification
@@ -460,7 +462,6 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 404 | `RECONCILIATION_REPORT_NOT_FOUND` | Không có báo cáo đối soát với id đã gửi (F7) |
 | 404 | `FRAUD_FLAG_NOT_FOUND` | Không có cảnh báo bất thường với id đã gửi (F6) |
 | 404 | `TRANSACTION_NOT_FOUND` | Giao dịch không tồn tại, hoặc không phải giao dịch của mình (TV3) |
-| 404 | `NOTIFICATION_NOT_FOUND` | Thông báo không tồn tại hoặc của người khác (F13) |
 | 409 | `EMAIL_ALREADY_EXISTS` | Đăng ký trùng email (F11: email tùy chọn, chỉ lỗi khi có gửi và trùng) |
 | 409 | `PHONE_ALREADY_EXISTS` | Đăng ký trùng SĐT, hoặc xin mã OTP cho SĐT đã đăng ký (F11) |
 | 409 | `RECONCILIATION_IN_PROGRESS` | Đang có một lần đối soát khác chạy (F7) |
@@ -475,6 +476,5 @@ Mỗi response có header `X-Request-Id`. Client có thể tự gửi header nà
 | 423 | `LOGIN_TEMPORARILY_LOCKED` | Sai mật khẩu đủ 5 lần trong 15 phút, tạm khóa đến khi lần sai cũ nhất rời cửa sổ; `details.retryAfter` (giây). Kiểm tra trước khi chạy bcrypt (F9) |
 | 423 | `OTP_ATTEMPTS_EXCEEDED` | Nhập sai mã OTP đủ 5 lần, mã vô hiệu — phải xin mã mới (chờ hết cooldown 60 giây); không có `retryAfter` (F11) |
 | 429 | `RATE_LIMITED` | Vượt rate limit: đăng nhập 5 lần/phút theo IP, chuyển khoản 30 lần/phút theo user (F9), xin mã OTP và đăng ký 5 lần/phút theo IP hoặc xin mã trước khi hết cooldown 60 giây theo SĐT (F11); `details.retryAfter` (giây) |
-| 429 | `TOO_MANY_STREAMS` | Mở quá 5 stream thông báo cùng lúc (F13) |
 | 500 | `INTERNAL_ERROR` | Lỗi hệ thống, tra log bằng `requestId` |
 | 503 | `DB_UNAVAILABLE` | `/api/health` không kết nối được database (TV5) |

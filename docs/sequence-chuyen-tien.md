@@ -66,9 +66,6 @@ sequenceDiagram
                         Service->>DB: INSERT ledger_entries (debit nguồn, credit đích)
                         Service->>DB: UPDATE idempotency_keys SET transaction_id,<br/>response_code, response_body
                         Service->>DB: INSERT audit_logs (transfer_completed)
-                        Service->>DB: INSERT notifications (TRANSFER_RECEIVED)<br/>ON CONFLICT DO NOTHING
-                        Service->>DB: pg_notify('notifications') cho người nhận và người gửi
-                        Note over Service,DB: F13: NOTIFY chỉ được gửi khi COMMIT
                         Service->>DB: COMMIT
                         Service-->>Client: 201 transaction + new_balance
                     end
@@ -78,9 +75,9 @@ sequenceDiagram
     end
 ```
 
-## Thông báo tới người nhận (F13, dự kiến)
+## Thông báo tới người nhận (F13, hướng phát triển, chưa làm)
 
-Người nhận đã mở stream từ trước. Thiết kế ở [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md), định dạng sự kiện ở [api.md](api.md).
+**Chưa có trong code**, sơ đồ chính ở trên là luồng đang chạy. Khi làm F13, transaction chuyển tiền thêm `INSERT notifications` và `pg_notify` ngay trước `COMMIT`. Người nhận đã mở stream từ trước. Thiết kế ở [ADR 009](adr/009-thong-bao-realtime-sse-pg-notify.md), định dạng sự kiện ở [api.md](api.md).
 
 ```mermaid
 sequenceDiagram
