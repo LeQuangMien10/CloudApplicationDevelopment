@@ -8,9 +8,10 @@ Phụ trách: TV5 Hiếu, TV1 Miền hỗ trợ. Việc tuần 12 ([task.md](tas
 - Chạy liên tục 24/7: ước tính khoảng **25 USD/tháng**, đạt chỉ tiêu.
 - Chỉ bật máy khi làm việc và demo (khoảng 60 giờ/tháng): khoảng **7 USD/tháng**.
 - Phần lớn chi phí là EC2 và IPv4 công khai. Backup S3, secret SSM và CI không đáng kể.
-- Ở tải thật của đồ án, chi phí mỗi giao dịch cao vì máy chạy không. Ở tải giờ cao điểm theo SRS, mỗi 1.000 giao dịch tốn khoảng **0,003 USD**.
+- Production chỉ có 2 giao dịch trong tháng 11, nên chi phí mỗi giao dịch thực tế rất cao (khoảng 12 USD/giao dịch) vì máy gần như chạy không. Ở tải giờ cao điểm theo SRS, mỗi 1.000 giao dịch chỉ tốn khoảng **0,003 USD**.
+- Cost Explorer của tài khoản hiện 0 USD: nhóm không phải trả tiền (mục 5).
 
-> Các mục ghi **[CẦN ĐIỀN]** phải lấy số thật từ AWS Billing và từ DB production, xem mục 5.
+> Số thật lấy ngày 09/12/2026: Cost Explorer (mục 5) và số giao dịch trên DB production.
 
 ## 1. Thành phần tốn tiền
 
@@ -60,11 +61,13 @@ Chi phí máy gần như cố định, không đổi theo số giao dịch, nên
 
 | Kịch bản (máy chạy 24/7, 24,9 USD/tháng) | Request/giây trung bình | Giao dịch/tháng | USD / 1.000 giao dịch |
 |---|---|---|---|
-| Tải thật của đồ án (demo, test tay) | — | **[CẦN ĐIỀN]**, mục 5 | **[CẦN ĐIỀN]** |
+| Tải thật trên production, 11/2026 (đo 09/12) | ≈ 0 | 2 | **≈ 12.450** (24,9 ÷ 0,002) |
 | Giờ cao điểm SRS 1× suốt tháng | 12 | 9,46 triệu | 0,0026 |
 | 5× suốt tháng (mức mục tiêu hiệu năng) | 60 | 47,3 triệu | 0,0005 (+ CPU credit, mục 1) |
 
-Ví dụ minh họa: nếu cả tháng có 5.000 lệnh chuyển tiền thì 24,9 ÷ 5 ≈ **5 USD / 1.000 giao dịch**. Hệ thống đang dư công suất rất nhiều.
+Tải thật đo trên production (mục 5): tháng 11/2026 có **2** lệnh chuyển tiền completed, tháng 12 tính tới 09/12 chưa có lệnh nào. Production chỉ dùng để demo, còn test và load test chạy ở local.
+
+Vì vậy chi phí mỗi giao dịch thực tế rất cao: khoảng 12.450 USD / 1.000 giao dịch, tức khoảng 12 USD cho mỗi giao dịch. Nguyên nhân không phải hệ thống tốn kém. Gần như toàn bộ chi phí là chi phí cố định để máy luôn sẵn sàng, mà máy gần như không có tải. Chỉ cần đạt mức giờ cao điểm của SRS, cùng chi phí đó còn khoảng 0,003 USD / 1.000 giao dịch. Bài học: với tải nhỏ, giảm chi phí cố định (tắt máy khi không dùng, máy nhỏ hơn, serverless) có tác dụng hơn tối ưu từng request.
 
 **Ngưỡng của một máy:** đo trên máy dev, một instance backend chịu được khoảng 200 request/giây, tức khoảng 17 lần giờ cao điểm. Điểm nghẽn là CPU một luồng của Node. `t3.small` yếu hơn máy dev, nên ngưỡng trên EC2 cần đo lại (load test trên EC2, [task.md](task.md)).
 
@@ -78,17 +81,23 @@ Ví dụ minh họa: nếu cả tháng có 5.000 lệnh chuyển tiền thì 24,
 | Savings Plan / Reserved 1 năm | ≈ 30 đến 40% giá EC2 | Cam kết 1 năm, không hợp với đồ án một học kỳ |
 | Giảm thời gian giữ backup S3 | Không đáng kể | |
 
-## 5. Số thật cần lấy **[CẦN ĐIỀN]**
+## 5. Số thật
 
 1. **Chi phí thực tế theo tháng:** AWS Console → Billing → Cost Explorer.
    - Lọc theo Service và theo tháng (tháng 11 và 12/2026).
    - Chụp màn hình rồi điền bảng dưới.
    - Nếu tài khoản do tổ chức quản lý và không xem được Billing: nhờ người quản lý tài khoản xuất báo cáo, hoặc ghi rõ là không truy cập được và dùng mô hình ở mục 1.
 
-   | Tháng | EC2 | EBS | VPC (IPv4) | S3 | Khác | Tổng | Số giờ máy chạy |
-   |---|---|---|---|---|---|---|---|
-   | 11/2026 | | | | | | | |
-   | 12/2026 | | | | | | | |
+   | Tháng | EC2-Instances | EC2-Other (EBS) | VPC (IPv4) | S3 | Tổng |
+   |---|---|---|---|---|---|
+   | 11/2026 | 0,00 | 0,00 | 0,00 | 0,00 | **0,00 USD** |
+   | 12/2026 (tới 09/12) | 0,00 | 0,00 | 0,00 | 0,00 | **0,00 USD** |
+
+   **Kết quả (Cost Explorer, 09/12/2026, nhóm theo Service):** mọi dịch vụ 0,00 USD, tổng `-$0.00`. Bộ lọc *Charge type* không có mục Credit để loại ra.
+   - Máy `t3.small` đã chạy trong cả hai tháng, nên số 0 không phải là mức dùng thật.
+   - Tài khoản đăng nhập qua tổ chức, nên chi phí nhiều khả năng được tính ở tài khoản tổ chức, hoặc được free tier/credit bù hết. Tài khoản thành viên không xem được số trước khi bù.
+   - Vì vậy báo cáo dùng **mô hình ở mục 1 làm số chính**, và ghi số tiền nhóm thực trả là 0 USD.
+   - Cost Explorer còn hiện Glue, SNS, SQS, Secrets Manager, KMS. Stack của nhóm không dùng các dịch vụ này, nên không tính vào báo cáo.
 
 2. **Số giao dịch trong tháng.** Trên server:
    ```bash

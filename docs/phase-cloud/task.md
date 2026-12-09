@@ -16,4 +16,4 @@ Phụ trách: TV5, TV1 hỗ trợ load test và chi phí.
 | Terraform | 9 | Code xong (`infra/terraform/`, đã `terraform validate`). Chờ import hạ tầng đang chạy và `terraform plan/apply` |
 | Dashboard, SLO | 10 | Xong ở local (`/api/metrics`, Prometheus, Grafana, `slo.md`). Chờ bật trên EC2, UptimeRobot |
 | Load test, kịch bản kill container | 10 | Load test k6 đo ở local xong ([ket-qua-load-test.md](../phase2/ket-qua-load-test.md)). Script chạy trên server (`backend/test/load/k6/remote/`) và kill container (`infra/chaos.sh`, `khoi-phuc.md`) xong, chờ chạy trên EC2 cùng Miền |
-| Mô hình chi phí | 12 | Mô hình và chi phí mỗi giao dịch xong ([chi-phi.md](chi-phi.md)). Chờ số thật từ Cost Explorer và số giao dịch trên production |
+| Mô hình chi phí | 12 | Xong ([chi-phi.md](chi-phi.md)): mô hình khoảng 25 USD/tháng, Cost Explorer 0 USD (tài khoản tổ chức), 2 giao dịch trên production tháng 11. Còn cập nhật ngưỡng tải sau load test trên EC2 |
