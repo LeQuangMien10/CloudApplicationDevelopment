@@ -1,16 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Copy, History, X } from "lucide-react";
 import { api } from "../services/api";
+import { useAuthStore } from "../stores/useAuthStore";
 
 interface TransactionParty {
   id: string;
   accountNumber: string;
-  user: { fullName: string } | null;
+  user: { id?: string; fullName: string } | null;
 }
 
 interface TransactionItem {
   id: string;
   type: "transfer" | "deposit";
+  fromAccountId?: string;
   toAccountId: string;
   amount: string;
   description: string | null;
@@ -41,7 +43,7 @@ type Direction = "all" | "incoming" | "outgoing";
 
 interface DisplayTransaction {
   tx: TransactionItem;
-  incoming: boolean;
+  isIncoming: boolean;
   counterparty: TransactionParty | null | undefined;
 }
 
@@ -79,8 +81,27 @@ function formatDate(value: string) {
   return value ? new Date(value).toLocaleString("vi-VN") : "—";
 }
 
-function counterpartyName({ tx, counterparty }: DisplayTransaction) {
-  return counterparty?.user?.fullName || (tx.type === "deposit" ? "Nguồn nạp tiền" : "—");
+function isIncomingTransaction(tx: TransactionItem, accountId: string | null, userId?: string) {
+  const fromId = tx.fromAccount?.id ?? tx.fromAccountId;
+  const toId = tx.toAccount?.id ?? tx.toAccountId;
+  if (accountId && toId === accountId) return true;
+  if (accountId && fromId === accountId) return false;
+
+  if (userId && tx.fromAccount?.user?.id === userId) return fromId !== undefined && fromId === toId;
+  return tx.type === "deposit" || (userId !== undefined && tx.toAccount?.user?.id === userId);
+}
+
+function Counterparty({ transaction }: { transaction: DisplayTransaction }) {
+  const { isIncoming, counterparty } = transaction;
+  const name = counterparty?.user?.fullName || (isIncoming ? "Hệ thống" : null);
+  const accountNumber = counterparty?.accountNumber;
+
+  return (
+    <>
+      {(name || !accountNumber) && <span className="block break-words">{name || "—"}</span>}
+      {accountNumber && <span className="block font-mono text-xs font-normal text-slate-600">{accountNumber}</span>}
+    </>
+  );
 }
 
 function ReceiptDialog({ transaction, onClose }: {
@@ -90,7 +111,7 @@ function ReceiptDialog({ transaction, onClose }: {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [copyFeedback, setCopyFeedback] = useState<{ copied: boolean } | null>(null);
-  const { tx, incoming, counterparty } = transaction;
+  const { tx, isIncoming } = transaction;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -145,8 +166,8 @@ function ReceiptDialog({ transaction, onClose }: {
             </button>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <p className={`break-all text-2xl font-bold tabular-nums sm:text-3xl ${incoming ? "text-emerald-300" : "text-white"}`}>
-              {formatAmount(tx.amount, incoming)}
+            <p className={`break-all text-2xl font-bold tabular-nums sm:text-3xl ${isIncoming ? "text-emerald-300" : "text-white"}`}>
+              {formatAmount(tx.amount, isIncoming)}
             </p>
             <StatusBadge status={tx.status} />
           </div>
@@ -176,12 +197,9 @@ function ReceiptDialog({ transaction, onClose }: {
             <dd className="font-medium">{tx.type === "deposit" ? "Nạp tiền" : "Chuyển khoản"}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-3 py-3">
-            <dt className="shrink-0 text-slate-600">{incoming ? "Bên gửi" : "Bên nhận"}</dt>
-            <dd className="min-w-0 text-right">
-              <span className="block break-words font-medium">{counterpartyName(transaction)}</span>
-              {counterparty?.accountNumber && (
-                <span className="block font-mono text-xs text-slate-600">{counterparty.accountNumber}</span>
-              )}
+            <dt className="shrink-0 text-slate-600">{isIncoming ? "Bên gửi" : "Bên nhận"}</dt>
+            <dd className="min-w-0 text-right font-medium">
+              <Counterparty transaction={transaction} />
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-3 py-3">
@@ -199,6 +217,7 @@ function ReceiptDialog({ transaction, onClose }: {
 }
 
 export function HistoryPage() {
+  const userId = useAuthStore((state) => state.user?.id);
   const [account, setAccount] = useState<AccountState>({ status: "loading" });
   const [history, setHistory] = useState<HistoryState>({ status: "loading" });
   const [total, setTotal] = useState<number | null>(null);
@@ -249,11 +268,11 @@ export function HistoryPage() {
   const error = account.status === "error" ? account.message : history.status === "error" ? history.message : null;
   const pageItems = history.status === "ready"
     ? history.transactions.map((tx): DisplayTransaction => {
-        const incoming = tx.type === "deposit" || (tx.toAccount?.id ?? tx.toAccountId) === accountId;
-        return { tx, incoming, counterparty: incoming ? tx.fromAccount : tx.toAccount };
+        const isIncoming = isIncomingTransaction(tx, accountId, userId);
+        return { tx, isIncoming, counterparty: isIncoming ? tx.fromAccount : tx.toAccount };
       })
     : [];
-  const displayed = pageItems.filter(({ incoming }) => direction === "all" || incoming === (direction === "incoming"));
+  const displayed = pageItems.filter(({ isIncoming }) => direction === "all" || isIncoming === (direction === "incoming"));
   const totalPages = Math.max(1, Math.ceil((total ?? 0) / pageSize));
 
   function goToPage(nextPage: number) {
@@ -322,17 +341,14 @@ export function HistoryPage() {
                   </td>
                 </tr>
               ) : displayed.map((item) => {
-                const { tx, incoming, counterparty } = item;
+                const { tx, isIncoming } = item;
                 return (
                   <tr key={tx.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3.5 sm:pl-6">
-                      <p className="font-semibold text-slate-900">{counterpartyName(item)}</p>
-                      {counterparty?.accountNumber && (
-                        <p className="font-mono text-xs text-slate-600">{counterparty.accountNumber}</p>
-                      )}
+                    <td className="px-4 py-3.5 font-semibold text-slate-900 sm:pl-6">
+                      <Counterparty transaction={item} />
                     </td>
-                    <td className={`whitespace-nowrap px-4 py-3.5 font-semibold tabular-nums ${incoming ? "text-emerald-700" : "text-slate-900"}`}>
-                      {formatAmount(tx.amount, incoming)}
+                    <td className={`whitespace-nowrap px-4 py-3.5 font-semibold tabular-nums ${isIncoming ? "text-emerald-700" : "text-slate-900"}`}>
+                      {formatAmount(tx.amount, isIncoming)}
                     </td>
                     <td className="max-w-48 truncate px-4 py-3.5 text-slate-600">{tx.description || "—"}</td>
                     <td className="px-4 py-3.5"><StatusBadge status={tx.status} /></td>

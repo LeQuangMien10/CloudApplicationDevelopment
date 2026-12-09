@@ -5,7 +5,7 @@ interface CashflowTransaction {
   status: string;
   amount: string | number;
   createdAt: string;
-  incoming: boolean;
+  isIncoming: boolean;
 }
 
 interface CashflowPoint {
@@ -50,7 +50,7 @@ function summarizeCashflow(transactions: readonly CashflowTransaction[]) {
     return [{
       id: tx.id,
       time,
-      incoming: tx.incoming,
+      isIncoming: tx.isIncoming,
       amount: BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0")),
     }];
   }).sort((a, b) => a.time - b.time);
@@ -59,8 +59,8 @@ function summarizeCashflow(transactions: readonly CashflowTransaction[]) {
   let outflow = 0n;
   let inflowCount = 0;
   let outflowCount = 0;
-  const points = completed.map(({ id, time, incoming, amount }) => {
-    if (incoming) {
+  const points = completed.map(({ id, time, isIncoming, amount }) => {
+    if (isIncoming) {
       inflow += amount;
       inflowCount++;
     } else {
