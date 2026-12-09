@@ -40,7 +40,8 @@ data "aws_iam_policy_document" "ec2" {
 }
 
 resource "aws_iam_role_policy" "ec2" {
-  name   = "${var.project}-ec2"
+  # Trùng tên inline policy tạo tay khi bật SSM (infra/README.md mục Secret) để import được
+  name   = "${var.project}-ec2-ssm"
   role   = aws_iam_role.ec2.id
   policy = data.aws_iam_policy_document.ec2.json
 }

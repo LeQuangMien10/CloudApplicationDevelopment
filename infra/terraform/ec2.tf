@@ -25,7 +25,7 @@ resource "aws_instance" "app" {
   root_block_device {
     volume_type = "gp3"
     volume_size = var.root_volume_gb
-    encrypted   = true
+    encrypted   = var.root_volume_encrypted
   }
 
   # Chỉ chạy lần đầu khi tạo máy: cài Docker, aws CLI, clone repo. Không tự deploy vì cần .env

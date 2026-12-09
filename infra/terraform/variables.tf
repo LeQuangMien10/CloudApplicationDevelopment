@@ -22,6 +22,12 @@ variable "root_volume_gb" {
   default     = 20
 }
 
+variable "root_volume_encrypted" {
+  description = "Mã hóa ổ gốc. Máy tạo tay có thể chưa mã hóa: đổi giá trị này buộc thay máy, nên import.sh đặt theo máy thật"
+  type        = bool
+  default     = true
+}
+
 variable "key_name" {
   description = "Tên key pair EC2 đã có (tạo trên Console, file .pem giữ ở máy mình)"
   type        = string

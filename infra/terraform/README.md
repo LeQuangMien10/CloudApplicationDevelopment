@@ -30,30 +30,28 @@ terraform init
 
 ## Cách 1: nhận quản lý hạ tầng đang chạy (import)
 
-Máy `insecurebanking.duckdns.org` đang chạy. Cách này không phải tạo lại máy, không mất dữ liệu và chứng chỉ.
-
-Tra ID trên Console (EC2, VPC, S3), rồi:
+Máy `insecurebanking.duckdns.org` đang chạy. Cách này không tạo lại máy, nên không mất dữ liệu và chứng chỉ. Chạy được trong **AWS CloudShell**, không cần access key trên máy mình.
 
 ```bash
-terraform import aws_instance.app i-0123456789abcdef0
-terraform import aws_eip.app eipalloc-0123456789abcdef0
-terraform import aws_eip_association.app eipassoc-0123456789abcdef0
-terraform import aws_security_group.web sg-0123456789abcdef0
-terraform import aws_s3_bucket.backup insecurebanking-backup-<account id>
-terraform import aws_iam_role.ec2 banking-ec2-backup
-terraform import aws_iam_instance_profile.ec2 banking-ec2-backup
-terraform import aws_iam_user.github_deploy github-deploy
+bash import.sh 32.237.40.215    # dò ID theo Elastic IP, sinh imports.tf và terraform.tfvars (chỉ đọc AWS)
+terraform init
+terraform plan
 ```
 
-Rule của security group tạo tay trên Console nằm trong SG. Terraform quản lý mỗi rule thành một resource riêng, nên có 2 cách:
-- Import từng rule: `terraform import 'aws_vpc_security_group_ingress_rule.https' sgr-...`. ID `sgr-...` xem ở tab *Inbound rules*.
-- Xóa rule cũ trên Console rồi để Terraform tạo lại. HTTPS mất vài giây.
+`import.sh` làm các việc sau:
+- Tìm máy, Elastic IP, security group, các rule (22 cho IP quản trị, 80, 443, egress), role `banking-ec2-backup`, user `github-deploy`, bucket backup (nếu đã có).
+- Ghi tất cả vào `imports.tf` dưới dạng khối `import {}`.
+- Sinh `terraform.tfvars` khớp máy thật: key pair, loại máy, dung lượng ổ, ổ có mã hóa hay không, IP SSH.
 
-Sau đó chạy `terraform plan`:
-- Các resource chưa import (policy, public access block, lifecycle, encryption, rule SG) hiện `create`. Phần này bình thường.
-- **Không được có `destroy` hoặc `must be replaced` với `aws_instance.app`, `aws_eip.app`, `aws_s3_bucket.backup`.** Nếu thấy thì dừng lại, sửa biến cho khớp với máy thật (`instance_type`, `root_volume_gb`, `key_name`).
+Rule lạ (ví dụ cổng 3000 còn sót từ Phase 1) được in `CHÚ Ý`. Terraform không quản lý và không xóa các rule đó, nên xóa tay trên Console.
 
-Plan ổn thì chạy `terraform apply`.
+Đọc `terraform plan`:
+- `will be imported`: tài nguyên đã có, Terraform nhận quản lý.
+- `will be created`: bucket backup, các cấu hình của bucket, rule chưa có. Phần này bình thường.
+- `will be updated in-place`: thêm tag, bắt buộc IMDSv2, cập nhật policy. Không làm gián đoạn.
+- **Không được có `destroy` hoặc `must be replaced`.** Nếu có thì dừng lại, đừng apply.
+
+Plan ổn thì chạy `terraform apply`, sau đó xóa `imports.tf`. Tải `terraform.tfstate` về máy mình để giữ (Actions → Download file), không commit file này.
 
 ## Cách 2: dựng môi trường mới
 

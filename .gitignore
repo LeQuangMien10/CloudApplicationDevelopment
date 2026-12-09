@@ -30,3 +30,6 @@ Thumbs.db
 
 # Kết quả thô của test chuyển tiền đồng thời (gửi riêng, không commit)
 load-results/
+
+# Sinh bởi infra/terraform/import.sh, gắn với tài khoản AWS cụ thể
+infra/terraform/imports.tf
