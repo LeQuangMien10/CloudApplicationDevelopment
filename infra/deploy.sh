@@ -12,7 +12,17 @@ fi
 
 echo "Deploy commit $(git rev-parse --short HEAD): $(git log -1 --pretty=%s)"
 
-# Build image mới và thay container. Migration tự chạy khi container backend khởi động.
+# Secret lấy từ SSM Parameter Store khi .env có SECRETS_SOURCE=ssm (xem infra/secrets.sh).
+# Lỗi đọc SSM thì dừng, không deploy với secret cũ hay thiếu.
+if grep -qE '^SECRETS_SOURCE=ssm' .env; then
+  bash infra/secrets.sh pull
+fi
+
+# Chặn deploy nếu .env thiếu secret hoặc còn giá trị dev công khai
+bash infra/check-env.sh
+
+# Build image mới và thay container. Service migrate chạy migration và tạo bank_app trước,
+# xong (exit 0) thì backend và worker mới khởi động; migration lỗi thì `up` báo lỗi và dừng.
 # Không dùng `down -v`: sẽ mất dữ liệu DB và chứng chỉ của Caddy.
 docker compose up -d --build --remove-orphans
 

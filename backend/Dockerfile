@@ -16,5 +16,7 @@ USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
   CMD node -e "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-# Chạy migration, tạo/cập nhật DB user cho app (bank_app), rồi mới start app
-CMD ["sh", "-c", "npm run typeorm -- migration:run && node dist/database/create-app-user.js && node dist/main"]
+# Chỉ start app. Migration và tạo DB user cho app (bank_app) là bước riêng: service `migrate`
+# trong docker-compose.yml chạy xong rồi backend mới khởi động, nên container app không cần
+# credential owner của DB.
+CMD ["node", "dist/main"]

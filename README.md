@@ -33,11 +33,11 @@ npm run start:worker              # worker: outbox, đối soát mỗi ngày, qu
 
 Swagger: http://localhost:3000/api/docs
 
-Hoặc chạy cả DB và backend bằng Docker, không cần cài Node (migration tự chạy khi backend khởi động):
+Hoặc chạy cả DB và backend bằng Docker, không cần cài Node (service `migrate` chạy migration trước khi backend khởi động):
 
 ```bash
 docker compose up -d --build
-docker compose exec backend node dist/database/seed.js   # chỉ cần chạy lần đầu
+docker compose run --rm migrate node dist/database/seed.js   # chỉ cần chạy lần đầu
 curl http://localhost:3000/api/health
 ```
 

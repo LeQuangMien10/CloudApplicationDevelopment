@@ -1,4 +1,4 @@
-# Chạy toàn bộ: docker compose up -d --build (db, backend, worker, scoring, frontend, caddy)
+# Chạy toàn bộ: docker compose up -d --build (db, migrate, backend, worker, scoring, frontend, caddy)
 # Thêm giám sát (Prometheus, Grafana): docker compose --profile monitoring up -d --build
 # Chỉ chạy DB để dev backend trên máy: docker compose up -d db
 # Giao diện: https://localhost (Caddy, chứng chỉ tự ký) hoặc http://localhost:8080 (nginx trực tiếp)
@@ -24,9 +24,33 @@ services:
       timeout: 3s
       retries: 10
 
+  # Bước migration, chạy một lần rồi thoát mỗi khi `docker compose up`: chạy migration và
+  # tạo/cập nhật DB user cho app (bank_app). Chỉ service này nhận credential owner của DB
+  # (DB_USER/DB_PASSWORD). Lỗi thì backend và worker không khởi động: xem `docker compose logs migrate`.
+  # Chạy lại tay: docker compose run --rm migrate
+  # Seed (lần đầu): docker compose run --rm migrate node dist/database/seed.js
+  migrate:
+    image: banking-backend
+    pull_policy: never
+    container_name: banking-migrate
+    command: ["sh", "-c", "npm run typeorm -- migration:run && node dist/database/create-app-user.js"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+    # Healthcheck của image gọi cổng 3000, service này không có HTTP
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build: ./backend
-    # Đặt tên image để worker dùng lại, không build lần hai
+    # Đặt tên image để migrate và worker dùng lại, không build lần hai
     image: banking-backend
     container_name: banking-backend
     env_file:
@@ -37,13 +61,17 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       PORT: 3000
-      # Mặc định chỉ để dev chạy được khi chưa có .env. Trên cloud bắt buộc đặt trong .env
+      # Mặc định chỉ để dev chạy được khi chưa có .env. Trên cloud infra/check-env.sh chặn deploy
+      # nếu .env thiếu hoặc còn giá trị dev
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
+      # Xóa credential owner nạp từ .env: backend chỉ dùng DB_APP_USER/DB_APP_PASSWORD
+      DB_USER: ""
+      DB_PASSWORD: ""
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # Worker (F5, F6, F7): xử lý outbox, luật gian lận, đối soát mỗi ngày, quét giao dịch treo.
@@ -61,10 +89,13 @@ services:
       DB_PORT: 5432
       # Dịch vụ chấm điểm trong mạng docker. Để trống trong .env thì vẫn dùng địa chỉ này
       SCORING_URL: ${SCORING_URL:-http://scoring:8000}
+      # Như backend: worker không nhận credential owner của DB
+      DB_USER: ""
+      DB_PASSWORD: ""
     # Healthcheck của image gọi cổng 3000, worker không có HTTP nên tắt đi
     healthcheck:
       disable: true
-    # Chờ backend healthy: lúc đó migration đã chạy và user bank_app đã được tạo.
+    # Chờ backend healthy: lúc đó migrate đã chạy xong và user bank_app đã được tạo.
     # Cố ý không chờ scoring healthy: tắt scoring thì worker vẫn chạy và gắn cờ bằng luật
     # (docs/phase2/ai.md mục 2, 12). Bộ ngắt mạch trong worker lo việc dịch vụ không trả lời.
     depends_on:

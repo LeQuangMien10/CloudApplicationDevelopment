@@ -5,7 +5,7 @@
 #   bash infra/restore.sh s3://<bucket>/banking-20261208-100000.dump
 #   bash infra/restore.sh latest          # bản mới nhất trong BACKUP_DIR
 #
-# Dựng máy mới: chạy `docker compose up -d db backend` một lần trước. Backend khởi động sẽ tạo
+# Dựng máy mới: chạy `docker compose up -d db migrate` một lần trước. Service migrate tạo
 # role banking_app và user bank_app; role thuộc cả cluster nên không nằm trong file backup,
 # thiếu role thì lệnh GRANT trong backup lỗi.
 #
