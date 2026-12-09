@@ -359,7 +359,7 @@ export function OperatorPage() {
         )}
       </div>
       <section id="operator-panel-fraud" role="tabpanel" aria-labelledby="operator-tab-fraud" hidden={tab !== "fraud"}>
-        {tab === "fraud" && <FraudFlagsPanel canReview={true} />}
+        {tab === "fraud" && <FraudFlagsPanel canReview={true} defaultStatus="open" />}
       </section>
       <section id="operator-panel-deposit" role="tabpanel" aria-labelledby="operator-tab-deposit" hidden={tab !== "deposit"}>
         <OperatorDepositPanel />

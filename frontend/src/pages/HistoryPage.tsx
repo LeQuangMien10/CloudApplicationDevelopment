@@ -92,8 +92,11 @@ function isIncomingTransaction(tx: TransactionItem, accountId: string | null, us
 }
 
 function Counterparty({ transaction }: { transaction: DisplayTransaction }) {
-  const { isIncoming, counterparty } = transaction;
-  const name = counterparty?.user?.fullName || (isIncoming ? "Hệ thống" : null);
+  const { tx, isIncoming, counterparty } = transaction;
+  // Tài khoản quỹ thuộc user admin: không hiện tên admin cho khách
+  const name = tx.type === "deposit" && isIncoming
+    ? "Quỹ hệ thống"
+    : counterparty?.user?.fullName || (isIncoming ? "Hệ thống" : null);
   const accountNumber = counterparty?.accountNumber;
 
   return (

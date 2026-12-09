@@ -186,7 +186,7 @@ function RecentTransaction({
   const counterparty = isIncoming ? tx.fromAccount : tx.toAccount;
   const counterpartyId = isIncoming ? tx.fromAccountId : tx.toAccountId;
   const name = isDeposit && isIncoming
-    ? "Tài khoản của tôi"
+    ? "Quỹ hệ thống"
     : counterparty?.user?.fullName || counterparty?.accountNumber ||
       (!isIncoming && tx.toAccountNumber) || counterpartyId?.slice(0, 8) || "Không rõ đối tác";
   const date = tx.createdAt ? new Date(tx.createdAt).toLocaleString("vi-VN") : "—";

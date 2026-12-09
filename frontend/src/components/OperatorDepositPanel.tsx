@@ -27,6 +27,9 @@ interface DepositError {
 const accountsPath = "/operator/accounts";
 const maxContentLength = 140;
 const quickAmounts = ["100000", "500000", "1000000", "5000000"];
+// Hạn mức mỗi giao dịch của backend (common/money.ts), tính theo đơn vị 0,01 đ
+const maxAmountCents = 100_000_000_000n;
+const amountLimitNotice = "Số tiền mỗi lần nạp tối đa 1.000.000.000 ₫.";
 const numberFormat = new Intl.NumberFormat("vi-VN");
 const systemNotice = "Không thể nạp tiền vào tài khoản quỹ hệ thống";
 const inactiveNotice = "Chỉ có thể nạp tiền vào tài khoản đang hoạt động";
@@ -74,6 +77,8 @@ function depositError(error: unknown): DepositError {
       return { kind: "lookup", message: inactiveNotice + ". Hãy tra cứu lại tài khoản." };
     case "TARGET_ACCOUNT_NOT_FOUND":
       return { kind: "lookup", message: "Không tìm thấy tài khoản cần nạp. Hãy tra cứu lại số tài khoản." };
+    case "AMOUNT_LIMIT_EXCEEDED":
+      return { kind: "validation", message: amountLimitNotice };
     case "IDEMPOTENCY_KEY_REQUIRED":
       return { kind: "validation", message: "Máy chủ chưa nhận được khóa gửi yêu cầu. Vui lòng thử lại." };
     case "VALIDATION_ERROR":
@@ -105,9 +110,10 @@ export function OperatorDepositPanel() {
   const retrying = error?.kind === "retry";
   const conflict = error?.kind === "conflict";
   const cannotSubmit = pending !== null || !account || Boolean(blocked) || conflict || error?.kind === "lookup";
+  const overLimit = normalizedAmount !== null && BigInt(normalizedAmount.replace(".", "")) > maxAmountCents;
   const amountError = (submitted || amount.trim()) && !normalizedAmount
     ? "Nhập số tiền lớn hơn 0, tối đa 16 chữ số phần nguyên và 2 chữ số thập phân."
-    : "";
+    : overLimit ? amountLimitNotice : "";
 
   function resetDraft() {
     setIdempotencyKey(uuidv4());
@@ -156,7 +162,7 @@ export function OperatorDepositPanel() {
     event.preventDefault();
     if (!account || cannotSubmit) return;
     setSubmitted(true);
-    if (!normalizedAmount || content.length > maxContentLength) return;
+    if (!normalizedAmount || overLimit || content.length > maxContentLength) return;
 
     const trimmedContent = content.trim();
     setResult(null);

@@ -173,9 +173,13 @@ function ReviewDialog({ review, pending, requestError, onClose, onSubmit }: {
   );
 }
 
-export function FraudFlagsPanel({ canReview }: { canReview: boolean }) {
+export function FraudFlagsPanel({ canReview, defaultStatus = "" }: {
+  canReview: boolean;
+  /** Operator mở thẳng hàng chờ xử lý (open), Auditor xem tất cả */
+  defaultStatus?: FlagQuery["status"];
+}) {
   const filterId = useId();
-  const [query, setQuery] = useState<FlagQuery>({ status: "", page: 1 });
+  const [query, setQuery] = useState<FlagQuery>({ status: defaultStatus, page: 1 });
   const [result, setResult] = useState<FlagResult | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [pending, setPending] = useState(false);
