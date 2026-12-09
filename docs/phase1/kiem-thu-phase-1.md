@@ -8,7 +8,7 @@ Dùng trong buổi họp tổng kết Phase 1 và chạy lại mỗi khi có tha
 git checkout main && git pull
 docker compose down -v                  # xóa DB cũ
 docker compose up -d --build            # db + backend
-docker compose exec backend node dist/database/seed.js
+docker compose run --rm migrate node dist/database/seed.js
 curl http://localhost:3000/api/health   # {"status":"ok","db":"up",...}
 
 cd frontend

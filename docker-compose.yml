@@ -1,4 +1,5 @@
-# Chạy toàn bộ: docker compose up -d --build (db, backend, worker, scoring, frontend, caddy)
+# Chạy toàn bộ: docker compose up -d --build (db, migrate, backend, worker, scoring, frontend, caddy)
+# Thêm giám sát (Prometheus, Grafana): docker compose --profile monitoring up -d --build
 # Chỉ chạy DB để dev backend trên máy: docker compose up -d db
 # Giao diện: https://localhost (Caddy, chứng chỉ tự ký) hoặc http://localhost:8080 (nginx trực tiếp)
 # Trên server: đặt DOMAIN trong .env, Caddy tự xin chứng chỉ Let's Encrypt cho domain đó
@@ -23,9 +24,33 @@ services:
       timeout: 3s
       retries: 10
 
+  # Bước migration, chạy một lần rồi thoát mỗi khi `docker compose up`: chạy migration và
+  # tạo/cập nhật DB user cho app (bank_app). Chỉ service này nhận credential owner của DB
+  # (DB_USER/DB_PASSWORD). Lỗi thì backend và worker không khởi động: xem `docker compose logs migrate`.
+  # Chạy lại tay: docker compose run --rm migrate
+  # Seed (lần đầu): docker compose run --rm migrate node dist/database/seed.js
+  migrate:
+    image: banking-backend
+    pull_policy: never
+    container_name: banking-migrate
+    command: ["sh", "-c", "npm run typeorm -- migration:run && node dist/database/create-app-user.js"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+    # Healthcheck của image gọi cổng 3000, service này không có HTTP
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build: ./backend
-    # Đặt tên image để worker dùng lại, không build lần hai
+    # Đặt tên image để migrate và worker dùng lại, không build lần hai
     image: banking-backend
     container_name: banking-backend
     env_file:
@@ -36,13 +61,17 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       PORT: 3000
-      # Mặc định chỉ để dev chạy được khi chưa có .env. Trên cloud bắt buộc đặt trong .env
+      # Mặc định chỉ để dev chạy được khi chưa có .env. Trên cloud infra/check-env.sh chặn deploy
+      # nếu .env thiếu hoặc còn giá trị dev
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
+      # Xóa credential owner nạp từ .env: backend chỉ dùng DB_APP_USER/DB_APP_PASSWORD
+      DB_USER: ""
+      DB_PASSWORD: ""
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # Worker (F5, F6, F7): xử lý outbox, luật gian lận, đối soát mỗi ngày, quét giao dịch treo.
@@ -60,10 +89,13 @@ services:
       DB_PORT: 5432
       # Dịch vụ chấm điểm trong mạng docker. Để trống trong .env thì vẫn dùng địa chỉ này
       SCORING_URL: ${SCORING_URL:-http://scoring:8000}
+      # Như backend: worker không nhận credential owner của DB
+      DB_USER: ""
+      DB_PASSWORD: ""
     # Healthcheck của image gọi cổng 3000, worker không có HTTP nên tắt đi
     healthcheck:
       disable: true
-    # Chờ backend healthy: lúc đó migration đã chạy và user bank_app đã được tạo.
+    # Chờ backend healthy: lúc đó migrate đã chạy xong và user bank_app đã được tạo.
     # Cố ý không chờ scoring healthy: tắt scoring thì worker vẫn chạy và gắn cờ bằng luật
     # (docs/phase2/ai.md mục 2, 12). Bộ ngắt mạch trong worker lo việc dịch vụ không trả lời.
     depends_on:
@@ -108,7 +140,85 @@ services:
       - frontend
     restart: unless-stopped
 
+  # ---- Giám sát (docs/phase-cloud/slo.md, infra/README.md mục "Giám sát") ----
+  # Chỉ chạy khi bật profile: docker compose --profile monitoring up -d
+  # Không service nào mở cổng ra ngoài. Grafana chỉ nghe ở 127.0.0.1:3001, xem qua SSH tunnel.
+  # Có giới hạn RAM để giám sát không giành RAM của app trên máy 2 GB.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: banking-prometheus
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    mem_limit: 256m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    container_name: banking-grafana
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Bắt buộc đặt GRAFANA_ADMIN_PASSWORD trong .env trên server
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin-dev-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    mem_limit: 192m
+    restart: unless-stopped
+
+  # RAM, CPU của từng container (mức tải trong 4 golden signals)
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    container_name: banking-cadvisor
+    profiles: [monitoring]
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --disable_metrics=disk,diskIO,network,tcp,udp,percpu,sched,process,hugetlb,referenced_memory,cpu_topology,resctrl
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    devices:
+      - /dev/kmsg
+    privileged: true
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # RAM, swap, CPU, ổ đĩa của cả máy
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: banking-node-exporter
+    profiles: [monitoring]
+    command:
+      - --path.rootfs=/host
+    volumes:
+      - /:/host:ro
+    pid: host
+    mem_limit: 64m
+    restart: unless-stopped
+
 volumes:
   pgdata:
   caddy_data:
   caddy_config:
+  prometheus_data:
+  grafana_data:

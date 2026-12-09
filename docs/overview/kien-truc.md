@@ -388,7 +388,7 @@ flowchart TB
 | Công cụ | Docker, docker compose, GitHub Actions, Caddy. Terraform cho hạ tầng: tuần 9 |
 | Sẵn sàng cao | Chưa có dự phòng. Container tự khởi động lại khi chết, health check có kiểm tra database. Sự cố mất máy xử lý bằng khôi phục (mục 9). Mục tiêu 99,5% vẫn đạt được với cách này ([SRS, mục 5](../srs/README.md#5-truy-vết-nfr-cơ-chế-metric-demo)) |
 | Cách scale | Trước mắt scale dọc: đổi máy lớn hơn. Ứng dụng API stateless nên khi cần có thể thêm máy sau load balancer. Lưu ý chỗ nghẽn dự kiến là khóa tài khoản nóng trong database, thêm máy ứng dụng không giải quyết được |
-| Cập nhật bản mới | Hiện tại deploy tay: `git pull && docker compose up -d --build`, migration tự chạy khi backend khởi động. Khi nhánh tự động deploy được merge: merge `main` và CI xanh thì GitHub Actions tự làm các bước trên rồi kiểm tra `/api/health`. Đây là kiểu Recreate, có vài giây gián đoạn |
+| Cập nhật bản mới | Hiện tại deploy tay: `git pull && docker compose up -d --build`, service `migrate` chạy migration xong thì backend mới khởi động. Khi nhánh tự động deploy được merge: merge `main` và CI xanh thì GitHub Actions tự làm các bước trên rồi kiểm tra `/api/health`. Đây là kiểu Recreate, có vài giây gián đoạn |
 | Khi deploy lỗi | Deploy lại commit trước đó. Migration phải tương thích ngược (thêm cột trước, xóa cột sau) để bản cũ vẫn chạy được với schema mới. Backup trước khi chạy migration lớn |
 
 ### Những gì cố ý chưa có

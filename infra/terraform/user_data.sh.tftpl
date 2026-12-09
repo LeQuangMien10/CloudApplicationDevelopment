@@ -1,0 +1,24 @@
+#!/bin/bash
+# Chạy một lần khi EC2 được tạo (cloud-init). Log: /var/log/cloud-init-output.log
+set -euxo pipefail
+
+apt-get update
+apt-get install -y docker.io docker-compose-v2 git curl
+snap install aws-cli --classic
+usermod -aG docker ubuntu
+
+# Swap 2 GB: build frontend trên t3.small (2 GB RAM) không bị hết RAM
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+sudo -u ubuntu git clone ${repo_url} /home/ubuntu/CloudApplicationDevelopment || true
+cd /home/ubuntu/CloudApplicationDevelopment
+if [ ! -f .env ]; then
+  sudo -u ubuntu cp .env.example .env
+  printf '\nSECRETS_SOURCE=ssm\nSSM_PREFIX=${ssm_prefix}\n' | sudo -u ubuntu tee -a .env >/dev/null
+fi

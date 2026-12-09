@@ -14,7 +14,7 @@ Cách hệ thống được đóng gói và chạy bằng Docker. Deploy lên cl
 
 ```bash
 docker compose up -d --build                             # build và chạy
-docker compose exec backend node dist/database/seed.js   # dữ liệu mẫu, chạy lần đầu
+docker compose run --rm migrate node dist/database/seed.js   # dữ liệu mẫu, chạy lần đầu
 curl http://localhost:3000/api/health                    # kiểm tra
 docker compose logs -f backend                           # xem log
 docker compose logs -f worker                            # log worker (outbox, đối soát)
