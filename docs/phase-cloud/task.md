@@ -8,7 +8,7 @@ Phụ trách: TV5, TV1 hỗ trợ load test và chi phí.
 | Dockerfile frontend, service frontend trong compose, job CI frontend | 6 | Xong (#13) |
 | EC2, Caddy HTTPS | 6 | Xong |
 | Cảnh báo ngân sách | 6 | Bỏ qua: tài khoản AWS đăng nhập qua Google do tổ chức quản lý |
-| Tự động deploy khi merge `main` | 6 | Code ở PR #20, đã cấu hình secret, chờ merge |
+| Tự động deploy khi merge `main` | 6 | Xong (#20): deploy khi CI trên `main` xanh, secret trong environment `production` |
 | Service `worker` trong compose | 8 | Xong (#42) |
 | Service `scoring` trong compose (ai.md mục 12 bước 6) | 11 | Xong (#44), chờ đo RAM trên EC2 |
 | Tách bước migration, secret ngoài repo | 9 | Chưa làm |
