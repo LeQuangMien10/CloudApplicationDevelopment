@@ -177,25 +177,25 @@ function VirtualCard({ account }: { account: AccountData }) {
 
 function RecentTransaction({
   transaction: tx,
-  incoming,
+  isIncoming,
 }: {
   transaction: TransactionItem;
-  incoming: boolean;
+  isIncoming: boolean;
 }) {
   const isDeposit = tx.type === "deposit";
-  const counterparty = incoming ? tx.fromAccount : tx.toAccount;
-  const counterpartyId = incoming ? tx.fromAccountId : tx.toAccountId;
-  const name = isDeposit
-    ? "Tài khoản của tôi"
+  const counterparty = isIncoming ? tx.fromAccount : tx.toAccount;
+  const counterpartyId = isIncoming ? tx.fromAccountId : tx.toAccountId;
+  const name = isDeposit && isIncoming
+    ? "Quỹ hệ thống"
     : counterparty?.user?.fullName || counterparty?.accountNumber ||
-      (!incoming && tx.toAccountNumber) || counterpartyId?.slice(0, 8) || "Không rõ đối tác";
+      (!isIncoming && tx.toAccountNumber) || counterpartyId?.slice(0, 8) || "Không rõ đối tác";
   const date = tx.createdAt ? new Date(tx.createdAt).toLocaleString("vi-VN") : "—";
 
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-6">
       <div className="flex min-w-0 items-start gap-3">
-        <span className={`shrink-0 rounded-xl p-2.5 ${incoming ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"}`}>
-          {incoming ? <ArrowDownLeft aria-hidden="true" size={18} /> : <ArrowUpRight aria-hidden="true" size={18} />}
+        <span className={`shrink-0 rounded-xl p-2.5 ${isIncoming ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"}`}>
+          {isIncoming ? <ArrowDownLeft aria-hidden="true" size={18} /> : <ArrowUpRight aria-hidden="true" size={18} />}
         </span>
         <div className="min-w-0">
           <p className="break-words text-sm font-semibold text-slate-900">{name}</p>
@@ -205,8 +205,8 @@ function RecentTransaction({
         </div>
       </div>
       <div className="col-start-2 row-start-1 flex flex-col items-end gap-1.5 sm:col-start-3">
-        <p className={`whitespace-nowrap text-sm font-semibold tabular-nums ${incoming ? "text-emerald-700" : "text-slate-900"}`}>
-          {incoming ? "+" : "-"} {formatNumber.format(Number(tx.amount || 0))} đ
+        <p className={`whitespace-nowrap text-sm font-semibold tabular-nums ${isIncoming ? "text-emerald-700" : "text-slate-900"}`}>
+          {isIncoming ? "+" : "-"} {formatNumber.format(Number(tx.amount || 0))} đ
         </p>
         <TransactionBadge status={tx.status} />
       </div>
@@ -270,7 +270,7 @@ export function DashboardPage() {
   const transactions = account && historyState.status === "ready"
     ? historyState.data.transactions.map((tx) => ({
         ...tx,
-        incoming: tx.type === "deposit" || (tx.toAccount?.id ?? tx.toAccountId) === account.id,
+        isIncoming: (tx.toAccount?.id ?? tx.toAccountId) === account.id,
       }))
     : [];
   const historyLoading = accountState.status === "loading" ||
@@ -278,6 +278,7 @@ export function DashboardPage() {
   const historyError = accountState.status === "error"
     ? "Không thể tải giao dịch khi chưa xác định được tài khoản."
     : historyState.status === "error" ? historyState.message : undefined;
+  const totalTransactions = historyState.status === "ready" ? historyState.data.total : undefined;
   const displayName = user?.fullName || user?.phone || user?.email;
 
   return (
@@ -333,14 +334,20 @@ export function DashboardPage() {
             <div className="flex items-center justify-between gap-3 py-3">
               <dt className="text-slate-600">Tổng số giao dịch</dt>
               <dd className="font-semibold tabular-nums text-slate-900">
-                {historyState.status === "ready" ? formatNumber.format(historyState.data.total) : "—"}
+                {totalTransactions === undefined ? "—" : formatNumber.format(totalTransactions)}
               </dd>
             </div>
           </dl>
         </section>
       </div>
 
-      <CashflowAnalytics transactions={transactions} loading={historyLoading} error={historyError} />
+      <CashflowAnalytics
+        transactions={transactions}
+        transactionLimit={transactionLimit}
+        totalTransactions={totalTransactions}
+        loading={historyLoading}
+        error={historyError}
+      />
 
       <section className="rounded-2xl border border-slate-200 bg-white px-4 py-5 shadow-sm sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -356,7 +363,7 @@ export function DashboardPage() {
         ) : transactions.length ? (
           <ul className="divide-y divide-slate-100">
             {transactions.slice(0, recentLimit).map((tx) => (
-              <RecentTransaction key={tx.id} transaction={tx} incoming={tx.incoming} />
+              <RecentTransaction key={tx.id} transaction={tx} isIncoming={tx.isIncoming} />
             ))}
           </ul>
         ) : (

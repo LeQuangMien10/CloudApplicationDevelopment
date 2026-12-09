@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertCircle, Check, ChevronLeft, ChevronRight, ClipboardList, Copy, FileCheck2,
-  RefreshCw, Search, X,
+  RefreshCw, Search, ShieldAlert, X,
 } from "lucide-react";
+import { FraudFlagsPanel } from "../components/FraudFlagsPanel";
 import { api, ApiError } from "../services/api";
 import { useAuthStore } from "../stores/useAuthStore";
 
@@ -701,8 +702,9 @@ function ReconciliationTab() {
 }
 
 const tabs = [
-  { id: "logs", label: "Tra cứu Audit Log", icon: ClipboardList },
-  { id: "reports", label: "Báo cáo Đối soát", icon: FileCheck2 },
+  { id: "logs", label: "Tra cứu Audit Log", icon: ClipboardList, render: () => <AuditLogsTab /> },
+  { id: "reports", label: "Báo cáo Đối soát", icon: FileCheck2, render: () => <ReconciliationTab /> },
+  { id: "fraud", label: "Cảnh báo bất thường", icon: ShieldAlert, render: () => <FraudFlagsPanel canReview={false} /> },
 ] as const;
 
 export function AuditorPage() {
@@ -711,18 +713,21 @@ export function AuditorPage() {
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
       <header>
         <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Kiểm toán</h1>
-        <p className="mt-1 text-sm text-slate-600">Tra cứu nhật ký và xem kết quả đối soát.</p>
+        <p className="mt-1 text-sm text-slate-600">Tra cứu nhật ký, báo cáo đối soát và cảnh báo bất thường.</p>
       </header>
       <div
         role="tablist"
         aria-label="Chức năng kiểm toán"
         className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"
         onKeyDown={(event) => {
-          let next: typeof tab;
-          if (event.key === "Home") next = "logs";
-          else if (event.key === "End") next = "reports";
-          else if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = tab === "logs" ? "reports" : "logs";
+          const currentIndex = tabs.findIndex(({ id }) => id === tab);
+          let nextIndex: number;
+          if (event.key === "Home") nextIndex = 0;
+          else if (event.key === "End") nextIndex = tabs.length - 1;
+          else if (event.key === "ArrowLeft") nextIndex = (currentIndex + tabs.length - 1) % tabs.length;
+          else if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
           else return;
+          const next = tabs[nextIndex].id;
           event.preventDefault();
           setTab(next);
           document.getElementById(`auditor-tab-${next}`)?.focus();
@@ -744,9 +749,9 @@ export function AuditorPage() {
           </button>
         ))}
       </div>
-      {tabs.map(({ id }) => (
+      {tabs.map(({ id, render }) => (
         <section key={id} role="tabpanel" id={`auditor-panel-${id}`} aria-labelledby={`auditor-tab-${id}`} hidden={tab !== id}>
-          {tab === id && (id === "logs" ? <AuditLogsTab /> : <ReconciliationTab />)}
+          {tab === id && render()}
         </section>
       ))}
     </div>

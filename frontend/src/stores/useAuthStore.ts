@@ -19,6 +19,9 @@ interface AuthState {
   logout: () => void;
 }
 
+// Dọn hồ sơ còn sót lại khi mở ứng dụng sau khi nâng cấp.
+localStorage.removeItem('userInfo');
+
 export const useAuthStore = create<AuthState>((set) => ({
   token: localStorage.getItem('accessToken'),
   user: null,
@@ -30,7 +33,6 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   setUser: (user: User) => {
-    localStorage.setItem('userInfo', JSON.stringify(user));
     set({ user });
   },
 
