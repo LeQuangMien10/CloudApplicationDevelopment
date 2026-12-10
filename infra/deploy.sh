@@ -26,6 +26,12 @@ bash infra/check-env.sh
 # Không dùng `down -v`: sẽ mất dữ liệu DB và chứng chỉ của Caddy.
 docker compose up -d --build --remove-orphans
 
+# Caddyfile mount dạng file: đổi nội dung thì compose không tạo lại container,
+# nên reload để Caddy đọc cấu hình mới. Reload không làm rớt kết nối đang có.
+# Caddyfile sai cú pháp thì reload lỗi, set -e làm deploy báo đỏ, Caddy giữ cấu hình cũ.
+# -T vì script chạy qua SSH không có terminal.
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+
 # Dọn image cũ không còn dùng để ổ 20GB không đầy sau nhiều lần deploy
 docker image prune -f >/dev/null
 

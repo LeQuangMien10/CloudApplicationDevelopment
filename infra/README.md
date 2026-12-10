@@ -78,6 +78,8 @@ Workflow `.github/workflows/deploy.yml`:
 
 Hai lần deploy không chạy cùng lúc. `.env` trên server không bị đụng tới vì không nằm trong git.
 
+File cấu hình mount dạng file (`infra/Caddyfile`, `prometheus.yml`, ...): sửa nội dung thì `docker compose up -d` không tạo lại container và service không tự đọc lại file. `deploy.sh` đã tự reload Caddy; các service khác (ví dụ Prometheus) phải reload hoặc `docker compose restart <service>` bằng tay.
+
 ### Cài đặt một lần
 
 **a. SSH key riêng cho CI** (không dùng lại file `.pem` của mình). Trên máy mình:
