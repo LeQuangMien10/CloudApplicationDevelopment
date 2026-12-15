@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo tính năng TV3</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #1d4ed8;
+    --accent-soft: #dbeafe;
+    --done: #047857;
+    --done-soft: #d1fae5;
+    --hero-from: #0f172a;
+    --hero-to: #1e3a8a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120;
+      --surface: #111827;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-soft: #1e3a5f;
+      --done: #34d399;
+      --done-soft: #064e3b;
+      --hero-from: #020617;
+      --hero-to: #172554;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b1120;
+    --surface: #111827;
+    --border: #1f2937;
+    --text: #e5e7eb;
+    --muted: #94a3b8;
+    --accent: #60a5fa;
+    --accent-soft: #1e3a5f;
+    --done: #34d399;
+    --done-soft: #064e3b;
+    --hero-from: #020617;
+    --hero-to: #172554;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main {
+    max-width: 1100px; min-height: 100%;
+    margin: 0 auto; padding: 32px 16px;
+    display: flex; flex-direction: column; justify-content: center; gap: 24px;
+  }
+
+  .hero {
+    background: linear-gradient(135deg, var(--hero-from), var(--hero-to));
+    color: #fff; border-radius: 20px; padding: 28px 32px;
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px;
+  }
+  .hero .eyebrow { font-size: 15px; color: #bfdbfe; letter-spacing: .02em; }
+  .hero h1 { margin: 6px 0 4px; font-size: clamp(26px, 3.2vw, 40px); line-height: 1.2; }
+  .hero .who { font-size: 17px; color: #e2e8f0; }
+  .score { text-align: right; }
+  .score .big { font-size: clamp(36px, 4.5vw, 56px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .score .label { font-size: 14px; color: #bfdbfe; }
+  .bar { height: 8px; background: rgba(255,255,255,.2); border-radius: 99px; overflow: hidden; margin-top: 10px; width: 220px; max-width: 100%; }
+  .bar > span { display: block; height: 100%; width: 0; background: #34d399; transition: width .3s; }
+
+  ol.features { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .feature {
+    display: flex; align-items: center; gap: 20px;
+    background: var(--surface); border: 2px solid var(--border); border-radius: 16px;
+    padding: 18px 22px; transition: background .25s, border-color .25s;
+  }
+  .num {
+    flex: none; width: 48px; height: 48px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 22px; font-weight: 800;
+    background: var(--accent-soft); color: var(--accent); transition: background .25s, color .25s;
+  }
+  .info { flex: 1; min-width: 0; }
+  .name { font-size: clamp(19px, 2vw, 24px); font-weight: 700; }
+  .sub { color: var(--muted); font-size: 16px; margin-top: 2px; }
+  button.done {
+    flex: none; min-width: 132px;
+    border: 2px solid var(--border); background: var(--surface); color: var(--muted);
+    border-radius: 12px; padding: 10px 18px;
+    font: inherit; font-size: 18px; font-weight: 800; letter-spacing: .08em; cursor: pointer;
+    transition: background .25s, border-color .25s, color .25s;
+  }
+  button.done:hover { border-color: var(--done); }
+  button.done:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .feature.is-done { background: var(--done-soft); border-color: var(--done); }
+  .feature.is-done .num { background: var(--done); color: var(--surface); }
+  .feature.is-done button.done { background: var(--done); border-color: var(--done); color: var(--surface); }
+
+  footer { display: flex; justify-content: flex-end; }
+  /* Nút đặt lại để mờ, không gây chú ý trong video */
+  button.reset {
+    border: 0; background: none; color: var(--muted); opacity: .45;
+    font: inherit; font-size: 13px; cursor: pointer; padding: 4px 8px;
+  }
+  button.reset:hover { opacity: 1; }
+
+  @media (max-width: 640px) {
+    .hero { padding: 22px; }
+    .score { text-align: left; }
+    .feature { flex-wrap: wrap; gap: 14px; padding: 16px; }
+    button.done { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <div class="eyebrow">Digital Banking Simulator · Nhóm 8</div>
+      <h1>Chuyển khoản và phát hiện bất thường</h1>
+      <div class="who">TV3 · Nhật</div>
+    </div>
+    <div class="score" aria-live="polite">
+      <div class="big"><span id="doneCount">0</span>/<span id="totalCount">5</span></div>
+      <div class="label">tính năng đã demo</div>
+      <div class="bar" aria-hidden="true"><span id="bar"></span></div>
+    </div>
+  </header>
+
+  <ol class="features" id="features"></ol>
+
+  <footer><button class="reset" id="reset" type="button">Đặt lại</button></footer>
+</main>
+
+<script>
+const FEATURES = [
+  { id: 'f1', name: 'Chuyển khoản nội bộ', sub: 'Tra cứu người nhận, kiểm tra dữ liệu, xác nhận và biên lai' },
+  { id: 'f2', name: 'Lưu giao dịch thất bại', sub: 'Lệnh không đủ số dư không trừ tiền nhưng được lưu lại để tra soát' },
+  { id: 'f3', name: 'Lịch sử giao dịch', sub: 'Lọc tiền vào, tiền ra và xem chi tiết từng giao dịch' },
+  { id: 'f4', name: 'Phát hiện giao dịch bất thường', sub: 'Luật rút cạn số dư: chuyển từ 90% số dư trở lên' },
+  { id: 'f5', name: 'Operator xử lý cảnh báo', sub: 'Xem cảnh báo, bỏ qua kèm ghi chú bắt buộc' },
+];
+
+const STORE_KEY = 'tv3-demo-tongquat-v1';
+let done = {};
+try { done = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { done = {}; }
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(done)); } catch { /* chạy được dù không lưu */ }
+}
+
+const list = document.getElementById('features');
+const painters = [];
+
+FEATURES.forEach((f, i) => {
+  const li = document.createElement('li');
+  li.className = 'feature';
+  li.innerHTML = `<span class="num">${i + 1}</span><div class="info"><div class="name">${f.name}</div><div class="sub">${f.sub}</div></div>`;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'done';
+  const paint = () => {
+    const on = Boolean(done[f.id]);
+    li.classList.toggle('is-done', on);
+    btn.textContent = on ? '✓ DONE' : 'DONE';
+    btn.setAttribute('aria-pressed', String(on));
+  };
+  btn.addEventListener('click', () => toggle(f.id));
+  li.append(btn);
+  list.append(li);
+  painters.push(paint);
+});
+
+function toggle(id) {
+  done[id] = !done[id];
+  save();
+  render();
+}
+
+function render() {
+  painters.forEach((p) => p());
+  const count = FEATURES.filter((f) => done[f.id]).length;
+  document.getElementById('doneCount').textContent = count;
+  document.getElementById('totalCount').textContent = FEATURES.length;
+  document.getElementById('bar').style.width = (count / FEATURES.length * 100) + '%';
+}
+
+// Phím 1 đến 5 bật tắt DONE, không phải tìm nút bằng chuột khi đang quay
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const index = Number(e.key) - 1;
+  if (Number.isInteger(index) && index >= 0 && index < FEATURES.length) toggle(FEATURES[index].id);
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  if (!confirm('Bỏ DONE của tất cả tính năng?')) return;
+  done = {};
+  save();
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

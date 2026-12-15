@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo TV3 Checklist</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #1d4ed8;
+    --accent-soft: #dbeafe;
+    --done: #047857;
+    --done-soft: #d1fae5;
+    --warn: #b45309;
+    --warn-soft: #fef3c7;
+    --code-bg: #0f172a;
+    --code-text: #e2e8f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #0f172a;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --accent: #60a5fa;
+      --accent-soft: #1e3a5f;
+      --done: #34d399;
+      --done-soft: #064e3b;
+      --warn: #fbbf24;
+      --warn-soft: #422006;
+      --code-bg: #020617;
+      --code-text: #e2e8f0;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-2: #0f172a;
+    --border: #1f2937;
+    --text: #e5e7eb;
+    --muted: #94a3b8;
+    --accent: #60a5fa;
+    --accent-soft: #1e3a5f;
+    --done: #34d399;
+    --done-soft: #064e3b;
+    --warn: #fbbf24;
+    --warn-soft: #422006;
+    --code-bg: #020617;
+    --code-text: #e2e8f0;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 0 16px 64px; }
+  h1, h2, h3 { line-height: 1.25; margin: 0; }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .9em; }
+  :not(pre) > code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+
+  header.top {
+    position: sticky; top: 0; z-index: 5;
+    background: var(--bg);
+    padding: 16px 0 12px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 20px;
+  }
+  .top-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+  .eyebrow { color: var(--muted); font-size: 13px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+  button.tool {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button.tool:hover { border-color: var(--accent); }
+  button.tool[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .tab {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    border-radius: 10px; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+    text-align: left;
+  }
+  .tab small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tab[aria-selected="true"] small { color: #dbeafe; }
+
+  .progress { margin-top: 10px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  .bar { flex: 1; height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; width: 0; background: var(--done); transition: width .25s; }
+
+  .part-intro { margin: 0 0 18px; color: var(--muted); }
+  .part-intro strong { color: var(--text); }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; margin-bottom: 18px;
+  }
+  .card-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .scene-no {
+    font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 8px;
+  }
+  .card-head .count { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .goal { color: var(--muted); margin: 4px 0 12px; }
+
+  /* Các bước */
+  details.prep > summary { cursor: pointer; font-weight: 600; font-size: 17px; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .group-title { font-weight: 600; margin: 16px 0 6px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .step { display: flex; gap: 10px; padding: 8px 0; border-top: 1px dashed var(--border); }
+  .step:first-child { border-top: 0; }
+  .step input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin-top: 3px; accent-color: var(--done); cursor: pointer; }
+  .step label { flex: 1; min-width: 0; cursor: pointer; }
+  .step.checked label > .text { color: var(--muted); text-decoration: line-through; }
+  .expect {
+    display: block; margin-top: 4px; font-size: 14px;
+    border-left: 3px solid var(--done); padding: 2px 0 2px 10px; color: var(--text);
+  }
+  .expect::before { content: "Người xem thấy: "; font-weight: 600; color: var(--done); }
+  .say {
+    display: block; margin-top: 4px; font-size: 14px; font-style: italic;
+    border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; color: var(--text);
+  }
+  .say::before { content: "Lời thoại: "; font-weight: 600; font-style: normal; color: var(--accent); }
+  .note {
+    display: block; margin-top: 4px; font-size: 13px;
+    background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 4px 8px;
+  }
+  .optional { font-size: 11px; font-weight: 700; color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 4px; margin-right: 4px; }
+
+  .code-wrap { position: relative; margin-top: 6px; }
+  pre {
+    margin: 0; background: var(--code-bg); color: var(--code-text);
+    border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 13px; line-height: 1.5;
+  }
+  .copy {
+    position: absolute; top: 6px; right: 6px;
+    border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
+    border-radius: 6px; font-size: 12px; padding: 2px 8px; cursor: pointer;
+  }
+
+  [hidden] { display: none !important; }
+
+  @media (max-width: 560px) {
+    .card { padding: 16px; }
+    .tab { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="top-row">
+      <div>
+        <div class="eyebrow">Digital Banking Simulator · Nhóm 8 · TV3 Nhật</div>
+        <h1>Checklist quay demo</h1>
+      </div>
+      <div class="toolbar">
+        <button class="tool" id="themeBtn" type="button">Giao diện: tự động</button>
+        <button class="tool" id="resetBtn" type="button">Bỏ tick phần này</button>
+      </div>
+    </div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="progress">
+      <div class="bar" aria-hidden="true"><span id="progressBar"></span></div>
+      <span id="stepCount"></span>
+    </div>
+  </header>
+
+  <div id="parts"></div>
+</main>
+
+<script>
+// Mỗi bước: text (HTML), expect, say, note, code, optional. Bước có group mở một nhóm mới.
+const PARTS = [
+  {
+    id: 'v1cloud',
+    tab: 'Video 1 · cloud',
+    sub: 'V1-Nhat-cloud.mp4 · Chi → Bình',
+    intro: '<strong>Thứ Năm 8:00–17:00, trên https://insecurebanking.duckdns.org.</strong> Chuyển khoản, giao dịch thất bại, lịch sử, luật DRAIN_ACCOUNT và Operator bỏ qua cảnh báo. Không nói về Idempotency-Key, Dashboard số dư (phần của Tú), NEW_PAYEE_LARGE, AI, "xác nhận gian lận rồi khóa" (phần của Miền). Chỉ quay <strong>một cửa sổ trình duyệt</strong>: tab 1 là trang tổng quát, tab 2 là ứng dụng. Trang checklist này mở ở cửa sổ khác, không quay.',
+    prep: [
+      { id: 'c-p1', text: 'Hỏi Miền qua tin nhắn riêng: mật khẩu cloud của <strong>Chi</strong> và <strong>Operator</strong>, số tài khoản của <strong>Bình</strong> trên cloud' },
+      { id: 'c-p2', text: 'Đăng nhập Chi xem số dư. Nếu thiếu, dùng Operator nạp sẵn <strong>5.000.000 ₫</strong> cho Chi (ngoài khung hình, báo Miền và Châu Anh trước)', note: 'Số dư đầu khác 5.000.000 thì tính lại: Cảnh 2 chuyển 500.000; Cảnh 5 chuyển ≥ 90% số dư còn lại, ≥ 1.000.000 và dưới 20.000.000.' },
+      { id: 'c-p3', text: 'Lưu mật khẩu của Chi và Operator vào trình duyệt quay, để lúc đổi tài khoản ở Cảnh 5 chỉ cần chọn tự điền, không gõ mật khẩu trên hình', note: 'Mọi tab trong cùng cửa sổ dùng chung một phiên đăng nhập (token nằm ở localStorage), nên không mở Chi và Operator cùng lúc được. Cảnh 5 phải đăng xuất Chi rồi đăng nhập Operator.' },
+      { id: 'c-p4', text: 'Cửa sổ quay, tab 1: mở <code>backend/test/demo/checklist-tongquat.html</code>, bấm "Đặt lại" ở góc dưới nếu còn DONE từ lần thử' },
+      { id: 'c-p5', text: 'Cửa sổ quay, tab 2: mở ứng dụng cloud, đăng nhập sẵn <strong>Chi</strong>, để ở trang Chuyển khoản' },
+      { id: 'c-p6', text: 'Màn hình sạch: tắt thông báo, đóng các tab khác, ẩn thanh dấu trang. Chỉ chọn cửa sổ trình duyệt khi quay, 1920×1080, 30 fps' },
+      { id: 'c-p7', text: 'Nếu phải quay lại Cảnh 2–3 nhiều lần: chờ 5 phút trước khi quay Cảnh 5', note: 'Từ 5 lệnh chuyển (kể cả thất bại) trong 5 phút sẽ trúng thêm HIGH_VELOCITY. Mỗi lần quay lại cũng làm số dư Chi đổi, nhớ tính lại số tiền ở Cảnh 5.' },
+    ],
+    scenes: [
+      {
+        no: 1, title: 'Giới thiệu',
+        goal: 'Mở đầu video bằng trang tổng quát. Demo xong tính năng nào thì quay lại tab 1 bấm DONE (hoặc phím số tương ứng).',
+        steps: [
+          { id: 'c1-1', text: 'Bắt đầu quay ở tab 1 (trang tổng quát)', say: 'Em là Nhật, phụ trách lõi chuyển tiền và luật phát hiện bất thường. Em sẽ demo 5 tính năng sau.' },
+          { id: 'c1-2', text: 'Chuyển sang tab 2 (ứng dụng, đang đăng nhập Chi)' },
+        ],
+      },
+      {
+        no: 2, feature: 'f1', title: 'Chuyển khoản trên giao diện',
+        goal: 'Nhập sai trước để thấy hệ thống chặn, sau đó chuyển thành công.',
+        steps: [
+          { group: 'Nhập sai dữ liệu (trình duyệt A, trang Chuyển khoản)' },
+          { id: 'c2-1', text: 'Số tài khoản thiếu số: gõ <code>10000000</code> rồi bấm ra ngoài ô', expect: '"Số tài khoản chưa đủ 12 chữ số (hiện có 8/12 chữ số)"' },
+          { id: 'c2-2', text: 'Số tài khoản không tồn tại: <code>999999999999</code>', expect: '"Không tìm thấy tài khoản thụ hưởng", nút Xác nhận bị khóa' },
+          { id: 'c2-3', text: 'Số tài khoản của chính Chi', expect: '"Không thể chuyển cho chính tài khoản nguồn"' },
+          { id: 'c2-4', text: 'Nhập đúng số tài khoản của Bình', expect: 'Hiện "Người thụ hưởng: Trần Thị Bình"', say: 'Hệ thống tra tên chủ tài khoản để người gửi kiểm tra trước khi xác nhận.' },
+          { id: 'c2-5', text: 'Số tiền dưới mức tối thiểu: <code>500</code>, bấm Xác nhận', expect: 'Trình duyệt báo số tiền phải từ 1000, request chưa được gửi' },
+          { id: 'c2-6', text: 'Số tiền 3 chữ số thập phân: <code>1000.555</code>, bấm Xác nhận', expect: 'Server trả 400, form hiện "Dữ liệu không hợp lệ", số dư không đổi', say: 'Server cũng kiểm tra lại, không chỉ dựa vào giao diện.' },
+          { group: 'Chuyển thành công' },
+          { id: 'c2-7', text: 'Số tiền <code>500000</code>, nội dung <code>Trả tiền ăn trưa</code>, bấm <strong>Xác nhận chuyển tiền</strong>' },
+          { id: 'c2-8', text: 'Dừng ở biên lai', expect: '"Chuyển tiền thành công", 500.000 ₫, người nhận TRẦN THỊ BÌNH, mã giao dịch, số dư khả dụng mới 4.500.000 ₫', say: 'Trừ tiền, cộng tiền, ghi giao dịch và sổ cái nằm trong một transaction: hoặc tất cả thành công, hoặc không có gì thay đổi.' },
+          { id: 'c2-9', text: 'Tab 1: bấm DONE tính năng 1 (phím <code>1</code>), quay lại tab 2' },
+        ],
+      },
+      {
+        no: 3, feature: 'f2', title: 'Giao dịch thất bại được lưu',
+        goal: 'Lệnh lỗi nghiệp vụ không trừ tiền nhưng vẫn được lưu để tra soát.',
+        steps: [
+          { id: 'c3-1', text: 'Bấm "Thực hiện giao dịch khác", chuyển <code>10000000</code> cho Bình', expect: '"Số dư trong tài khoản không đủ để thực hiện giao dịch"' },
+          { id: 'c3-2', text: 'Vào <strong>Lịch sử</strong>', expect: 'Dòng đầu là 10.000.000 ₫ với badge Thất bại, ngay dưới là 500.000 ₫ Thành công' },
+          { id: 'c3-3', text: 'Bấm <strong>Chi tiết</strong> giao dịch thất bại', expect: 'Trạng thái Thất bại, đủ thông tin hai bên', say: 'Giao dịch thất bại được lưu kèm lý do, không ghi sổ cái, không trừ tiền. Chỉ người gửi thấy, người nhận không thấy.' },
+          { id: 'c3-4', text: 'Chỉ vào số dư (Dashboard hoặc thẻ tài khoản ở trang Chuyển khoản)', expect: 'Vẫn 4.500.000 ₫' },
+          { id: 'c3-5', text: 'Tab 1: bấm DONE tính năng 2 (phím <code>2</code>), quay lại tab 2' },
+        ],
+      },
+      {
+        no: 4, feature: 'f3', title: 'Lịch sử giao dịch',
+        goal: 'Lọc theo chiều tiền và xem chi tiết.',
+        steps: [
+          { id: 'c4-1', text: 'Bấm <strong>Tiền vào</strong>', expect: 'Lần nạp tiền vào tài khoản Chi' },
+          { id: 'c4-2', text: 'Bấm <strong>Tiền ra</strong>', expect: 'Hai lệnh chuyển cho Bình: Thành công và Thất bại' },
+          { id: 'c4-3', text: 'Bấm <strong>Tất cả</strong>, mở <strong>Chi tiết</strong> giao dịch 500.000 ₫, bấm sao chép mã', expect: 'Mã giao dịch, số tiền, bên gửi và bên nhận (tên, số tài khoản), trạng thái, thời gian', say: 'Lịch sử chỉ trả số tài khoản và họ tên bên kia, không lộ số dư hay email của họ.' },
+          { id: 'c4-4', text: 'Tab 1: bấm DONE tính năng 3 (phím <code>3</code>), quay lại tab 2' },
+        ],
+      },
+      {
+        no: 5, feature: 'f4', title: 'Luật DRAIN_ACCOUNT',
+        goal: 'Chuyển gần hết số dư thì bị gắn cờ, nhưng giao dịch vẫn thành công.',
+        steps: [
+          { id: 'c5-1', text: 'Trình duyệt A: chuyển <code>4200000</code> cho Bình, nội dung <code>Chuyển hết tiền</code>', expect: 'Biên lai thành công, số dư mới 300.000 ₫', say: 'Lệnh này chuyển 93% số dư. Luật chạy nền trong worker sau khi giao dịch hoàn tất, chỉ gắn cờ chứ không chặn khách.' },
+          { id: 'c5-2', text: 'Đăng xuất Chi, đăng nhập <strong>Operator</strong> bằng mật khẩu đã lưu (chọn tự điền, không gõ)', say: 'Giờ em đăng nhập vai trò Operator để xem cảnh báo.' },
+          { id: 'c5-3', text: 'Trang Operator: tab <strong>Xử lý cảnh báo (F6)</strong>, lọc <strong>Chờ xử lý</strong>', expect: 'Dòng "Rút cạn số dư", điểm 80, 4.200.000 ₫, số tài khoản Chi → Bình, badge Chờ xử lý', note: 'Worker poll mỗi 2 giây, chưa thấy thì tải lại sau vài giây. Nếu có thêm cờ ML_ANOMALY thì bỏ qua, không giải thích (phần của Miền).' },
+          { id: 'c5-4', text: 'Giải thích điều kiện của luật', say: 'Luật trúng khi số tiền từ 90% số dư trước giao dịch trở lên và từ 1 triệu trở lên, kiểu kẻ gian rút sạch tài khoản bị chiếm.' },
+          { id: 'c5-5', text: 'Tab 1: bấm DONE tính năng 4 (phím <code>4</code>), quay lại tab 2' },
+        ],
+      },
+      {
+        no: 6, feature: 'f5', title: 'Operator xử lý cảnh báo',
+        goal: 'Operator bỏ qua cảnh báo kèm ghi chú bắt buộc.',
+        steps: [
+          { id: 'c6-1', text: 'Bấm <strong>Bỏ qua</strong> ở cảnh báo vừa tạo, để trống ghi chú', expect: 'Hộp thoại báo phải nhập ghi chú khi bỏ qua' },
+          { id: 'c6-2', optional: true, text: 'Đóng hộp thoại. Nhân bản tab 2 thành tab 3 (chuột phải › Duplicate), ở tab 3 mở cùng danh sách cảnh báo, chưa thao tác', note: 'Hai tab dùng chung phiên Operator, đủ để mô phỏng hai người mở cùng một cảnh báo.' },
+          { id: 'c6-3', text: 'Tab 2: bấm Bỏ qua, nhập ghi chú <code>Khách xác nhận tự chuyển cho người thân</code>, lưu', expect: '"Đã bỏ qua cảnh báo."' },
+          { id: 'c6-4', optional: true, text: 'Tab 3: bấm Bỏ qua cùng cảnh báo, nhập ghi chú, lưu. Sau đó đóng tab 3', expect: '"Cảnh báo đã được xử lý. Trạng thái hiện tại: Đã bỏ qua."', say: 'Hai người cùng xử lý một cảnh báo thì chỉ người đầu tiên thành công, người sau được báo đã xử lý.' },
+          { id: 'c6-5', text: 'Tab 2: lọc <strong>Đã bỏ qua</strong>', expect: 'Cảnh báo có badge Đã bỏ qua kèm ghi chú' },
+          { id: 'c6-6', text: 'Tab 1: bấm DONE tính năng 5 (phím <code>5</code>), dừng ở 5/5 rồi kết video' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'v1local',
+    tab: 'Video 1 · local',
+    sub: 'V1-Nhat-local.mp4 · chỉ quay nếu Miền đồng ý',
+    intro: '<strong>Quay lúc nào cũng được, trước 22:00 thứ Năm.</strong> Sổ cái kép và rollback không có trong danh sách phân công, hỏi Miền trước khi quay.',
+    prep: [
+      { id: 'l-p1', text: 'Bật DB (ở thư mục gốc repo)', code: 'docker compose up -d db' },
+      { id: 'l-p2', text: 'Xóa dữ liệu cũ, migrate, tạo <code>bank_app</code>, seed lại, chạy backend', code: 'cd backend\nnpm run db:reset\nnpm run start:dev' },
+      { id: 'l-p3', text: 'Tạo vài giao dịch chuyển khoản để có sổ cái (terminal khác, trong <code>backend/</code>)', code: 'powershell -ExecutionPolicy Bypass -File test\\demo\\seed-history.ps1' },
+      { id: 'l-p4', text: 'pgAdmin: server <strong>Banking (owner)</strong>: <code>localhost</code>, port <code>5433</code>, DB <code>banking</code>, user <code>bank</code> / <code>bank_dev_password</code>' },
+      { id: 'l-p5', text: 'pgAdmin: server <strong>Banking (bank_app)</strong>: cùng host, port, DB, user <code>bank_app</code> / <code>bank_app_dev_password</code>' },
+      { id: 'l-p6', text: 'Chạy thử các câu SQL ở Cảnh L1 để chắc thông báo lỗi đúng như ghi chú' },
+      { id: 'l-p7', text: 'VS Code mở sẵn <code>rollback.e2e-spec.ts</code>, terminal ở <code>backend/</code>' },
+    ],
+    scenes: [
+      {
+        no: 'L1', title: 'Sổ cái kép trong pgAdmin',
+        goal: 'Mỗi giao dịch có hai bút toán cân nhau. Sổ cái không sửa, xóa được, kể cả khi bỏ qua backend.',
+        steps: [
+          { group: 'Kiểm tra sổ cái (Query Tool, Banking owner)' },
+          { id: 'l1-1', text: 'Giao dịch mới nhất có đúng 2 bút toán', code: "SELECT t.id, a.account_number, l.direction, l.amount, l.balance_after\nFROM ledger_entries l\nJOIN transactions t ON t.id = l.transaction_id\nJOIN accounts a ON a.id = l.account_id\nWHERE t.type = 'transfer'\nORDER BY t.created_at DESC, l.direction DESC\nLIMIT 2;", expect: '1 dòng debit, 1 dòng credit, cùng số tiền, balance_after là số dư sau giao dịch' },
+          { id: 'l1-2', text: 'Toàn hệ thống: tổng nợ bằng tổng có', code: 'SELECT direction, SUM(amount)\nFROM ledger_entries\nGROUP BY direction;', expect: 'Hai tổng bằng nhau' },
+          { id: 'l1-3', text: 'Số dư mỗi tài khoản khớp với sổ cái', code: "SELECT a.account_number, a.balance,\n       COALESCE(SUM(CASE WHEN l.direction = 'credit' THEN l.amount ELSE -l.amount END), 0) AS theo_so_cai\nFROM accounts a\nLEFT JOIN ledger_entries l ON l.account_id = a.id\nGROUP BY a.id\nORDER BY 1;", expect: 'Cột balance bằng cột theo_so_cai ở mọi dòng' },
+          { group: 'Thử phá sổ cái' },
+          { id: 'l1-4', text: 'Query Tool của <strong>Banking (bank_app)</strong>, user backend đang dùng', code: 'UPDATE ledger_entries SET amount = 1\nWHERE id = (SELECT id FROM ledger_entries LIMIT 1);', expect: 'ERROR: permission denied for table ledger_entries' },
+          { id: 'l1-5', text: 'Vẫn ở <strong>bank_app</strong>, thử xóa', code: 'DELETE FROM ledger_entries\nWHERE id = (SELECT id FROM ledger_entries LIMIT 1);', expect: 'ERROR: permission denied for table ledger_entries' },
+          { id: 'l1-6', text: 'Query Tool của <strong>Banking (owner)</strong>: có quyền bảng nhưng vẫn bị trigger chặn', code: 'UPDATE ledger_entries SET amount = 1\nWHERE id = (SELECT id FROM ledger_entries LIMIT 1);', expect: 'ERROR: ledger_entries are append-only' },
+          { id: 'l1-7', text: 'Owner: tạo giao dịch completed mà không có bút toán', code: "INSERT INTO transactions (type, status, from_account_id, to_account_id, amount, completed_at)\nSELECT 'transfer', 'completed', a.id, b.id, 100, now()\nFROM accounts a, accounts b\nWHERE a.account_number = '100000000001'\n  AND b.account_number = '100000000002';", expect: 'ERROR: completed transfer ... must have one balanced debit and one balanced credit. Không có dòng nào được ghi', note: 'Trigger chạy lúc COMMIT. pgAdmin tự commit sau mỗi câu nên lỗi hiện ngay.' },
+        ],
+      },
+      {
+        no: 'L2', title: 'Rollback khi lỗi giữa chừng',
+        goal: 'Lỗi ở bất kỳ bước nào thì DB trở về đúng như trước khi chuyển.',
+        steps: [
+          { id: 'l2-1', text: 'VS Code: mở <code>rollback.e2e-spec.ts</code>, chỉ vào test 7 "trừ tiền xong nhưng cộng tiền lỗi"', say: 'Mỗi test cố tình làm lỗi một bước rồi kiểm tra số dư, giao dịch, bút toán đều không đổi.' },
+          { id: 'l2-2', text: 'Chạy test (trong <code>backend/</code>)', code: 'npx vitest run --config ./vitest.config.e2e.ts test/rollback.e2e-spec.ts', expect: '8 passed: lỗi khi lưu Transaction, cập nhật IdempotencyKey, COMMIT, gửi lại sau lỗi, ghi LedgerEntry, ghi outbox, cộng tiền sau khi đã trừ, ghi audit log' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'v2demo1',
+    tab: 'Video 2 · Demo 1',
+    sub: 'V2-chuyen-tien-dong-thoi.mp4 · local',
+    intro: '<strong>Chuyển tiền đồng thời, khoảng 3 phút.</strong> Trình bày bằng <code>slides-chuyen-tien-dong-thoi.html</code>, chạy script ở terminal, đối chiếu với <code>docs/phase2/ket-qua-chuyen-tien-dong-thoi.md</code>. Chuyển qua lại giữa trình duyệt và VS Code nên <strong>quay toàn màn hình</strong>. Đã báo Miền về việc đổi bố cục so với kế hoạch.',
+    prep: [
+      { id: 'd-p1', text: 'Bật DB và tạo DB mới (ở thư mục gốc repo rồi vào <code>backend/</code>)', code: 'docker compose up -d db\ncd backend\nnpm run db:reset', note: 'db:reset tương đương migration:run && db:app-user && seed trên DB mới như kế hoạch ghi.' },
+      { id: 'd-p2', text: 'Chạy backend bằng bản build ở terminal khác (không chạy worker, không chạy e2e cùng lúc)', code: 'npm run build && node dist/main.js' },
+      { id: 'd-p3', text: 'Kiểm tra Node từ 22.18 trở lên (script chạy thẳng file .ts)', code: 'node -v' },
+      { id: 'd-p4', optional: true, text: 'Chạy thử một lần <code>npm run load:concurrent</code>, sau đó <code>npm run db:reset</code> và bật lại backend', note: 'Mỗi lần chạy thêm 51 user load-… vào DB.' },
+      { id: 'd-p5', text: 'Trình duyệt: mở <code>backend/test/demo/slides-chuyen-tien-dong-thoi.html</code>, bấm <code>F</code> để toàn màn hình, đứng ở slide 1', note: 'Phím: ← → hoặc Space chuyển slide, 1–3 nhảy thẳng tới slide, F bật tắt toàn màn hình. Thanh điều hướng chỉ hiện khi di chuột.' },
+      { id: 'd-p6', text: 'VS Code: terminal ở <code>backend/</code> (font to, xóa màn hình, gõ sẵn <code>npm run load:concurrent</code> nhưng chưa Enter), preview <code>ket-qua-chuyen-tien-dong-thoi.md</code> mở ở tab bên cạnh' },
+      { id: 'd-p7', text: 'Tắt thông báo, đóng cửa sổ không liên quan. Quay toàn màn hình 1920×1080, 30 fps. Chuyển cửa sổ bằng Alt+Tab' },
+    ],
+    scenes: [
+      {
+        no: 1, title: 'Slide 1: rủi ro, dữ liệu, kịch bản',
+        goal: 'Khoảng 30 giây. Mở đầu bằng rủi ro theo yêu cầu của kế hoạch.',
+        steps: [
+          { id: 'e1-1', text: 'Nêu 3 rủi ro', say: 'Khi nhiều lệnh cùng trừ một tài khoản, nếu không khóa đúng thì tiền có thể bị trừ sai hoặc sinh thêm, số dư bị âm, hoặc hai lệnh ngược chiều chờ nhau thành deadlock.' },
+          { id: 'e1-2', text: 'Dữ liệu chuẩn bị', say: 'Mỗi lần chạy, script tạo mới 51 tài khoản: 42 người gửi có 100 triệu, 8 người chỉ có 50 nghìn, và một tài khoản nhận nóng. Mỗi người gửi 20 lệnh.' },
+          { id: 'e1-3', text: 'Ba kịch bản', say: 'Cross 546 lệnh có cặp A sang B và B sang A cùng lúc. Hot 294 lệnh, 42 người cùng chuyển vào một tài khoản. Insufficient 160 lệnh, mỗi người chỉ đủ tiền cho 2 lệnh. Tổng cộng 1.000 lệnh gửi cùng lúc.' },
+        ],
+      },
+      {
+        no: 2, title: 'Slide 2: kết quả mong đợi',
+        goal: 'Khoảng 30 giây. Nói trước con số đúng để lát nữa đối chiếu.',
+        steps: [
+          { id: 'e2-1', text: 'Chuyển sang slide 2, giải thích phép tính', say: 'Cross và hot đều đủ tiền nên thành công hết, 840 lệnh. Insufficient chỉ 8 nhân 2 bằng 16 lệnh thành công. Vậy kết quả đúng là 856 completed, 144 failed vì không đủ số dư.' },
+          { id: 'e2-2', text: 'Lướt 8 kiểm tra', say: 'Script sẽ tự kiểm tra 8 điều, quan trọng nhất là tổng số dư toàn hệ thống bằng 0, không tài khoản nào âm, đối soát ok và không phát sinh deadlock.' },
+        ],
+      },
+      {
+        no: 3, title: 'Chạy npm run load:concurrent',
+        goal: 'Khoảng 40 giây, phần lớn là chờ.',
+        steps: [
+          { id: 'e3-1', text: 'Alt+Tab sang VS Code, Enter lệnh đã gõ sẵn', code: 'npm run load:concurrent', expect: '"Đã tạo … tài khoản và nạp tiền qua …", rồi "Đã gửi 1000 lệnh trong … ms" (khoảng 10 giây)' },
+          { id: 'e3-2', text: 'Nói trong lúc script chờ 12 giây', say: 'Gửi xong 1.000 lệnh, script chờ khoảng 12 giây để PostgreSQL ghi xong thống kê, rồi mới đọc số deadlock và chạy đối soát.', note: 'Có thể để Miền cắt bớt đoạn chờ khi ghép.' },
+          { id: 'e3-3', text: 'Chỉ vào dòng latency và đếm theo mã', expect: 'p50, p95, p99 và số lệnh theo mã: 856 thành công, 144 INSUFFICIENT_FUNDS', note: 'Latency khác các lần trước là bình thường, không bình luận con số latency.' },
+        ],
+      },
+      {
+        no: 4, title: '8 kiểm tra nhất quán',
+        goal: 'Khoảng 30 giây. So từng dòng với slide 2.',
+        steps: [
+          { id: 'e4-1', text: 'Đọc 8 dòng ĐẠT', expect: 'ĐẠT cả 8: tổng số dư bằng 0; không có số dư âm; completed + failed bằng số lệnh gửi; completed bằng số response 201; failed bằng số response 422; kết quả đúng kịch bản 856/144; đối soát trả ok; số deadlock trước và sau bằng nhau. Dòng cuối "ĐẠT. Kết quả: …"' },
+          { id: 'e4-2', text: 'Nhấn mạnh ý nghĩa', say: 'Đúng như mong đợi: 856 và 144. Không tài khoản nào âm, nghĩa là 8 người ít tiền đều chỉ thành công đúng 2 lệnh. Đối soát ok nghĩa là sổ cái khớp số dư. Số deadlock không đổi.' },
+        ],
+      },
+      {
+        no: 5, title: 'Slide 3: vì sao không deadlock',
+        goal: 'Khoảng 30 giây. Giải thích vì sao dòng kiểm tra thứ 8 đạt.',
+        steps: [
+          { id: 'e5-1', text: 'Alt+Tab về trình duyệt, chuyển sang slide 3 (phím <code>3</code>)' },
+          { id: 'e5-2', text: 'Bên trái rồi bên phải', say: 'Nếu mỗi lệnh khóa tài khoản gửi trước, A sang B và B sang A sẽ mỗi bên giữ một dòng và chờ nhau. Hệ thống luôn khóa tài khoản có số nhỏ hơn trước, nên hai lệnh xin khóa cùng một thứ tự, lệnh sau chỉ xếp hàng.' },
+          { id: 'e5-3', text: 'Khung code và khung vàng', say: 'Khóa theo số tài khoản vì request chỉ gửi số tài khoản đích. Khi lưu giao dịch thất bại cũng khóa đúng thứ tự này, nên lệnh lỗi chạy xen cũng không gây deadlock.', note: 'Kế hoạch ghi "theo thứ tự id", code khóa theo số tài khoản (ADR 004). Nói theo code.' },
+        ],
+      },
+      {
+        no: 6, title: 'Đối chiếu với 5 lần chạy trước',
+        goal: 'Khoảng 20 giây. Kết bằng con số kiểm chứng.',
+        steps: [
+          { id: 'e6-1', text: 'Alt+Tab sang VS Code, mở preview <code>ket-qua-chuyen-tien-dong-thoi.md</code>, bảng "5 lần chạy"', expect: 'Cả 5 lần: 856 / 144, deadlock 0 / 0, đối soát ok, giống hệt lần vừa chạy' },
+          { id: 'e6-2', text: 'Câu kết', say: 'Lần này cũng như 5 lần trước: 1.000 lệnh, 856 thành công, 144 thất bại đúng kịch bản, 8 trên 8 kiểm tra đạt, tổng số dư bằng 0, không có deadlock. Kết quả lặp lại được.', note: 'Chỉ đối chiếu số lượng và kiểm tra. Latency giữa các lần dao động (p50 từ 6 đến 9 giây) nên không so.' },
+        ],
+      },
+    ],
+  },
+];
+
+const STORE_KEY = 'tv3-demo-checklist-v2';
+let state = {};
+try { state = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { state = {}; }
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* chạy được dù không lưu */ }
+}
+
+function el(tag, attrs = {}, html) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (html !== undefined) node.innerHTML = html;
+  return node;
+}
+
+function renderStep(step) {
+  if (step.group) return el('li', { class: 'group-title' }, step.group);
+  const li = el('li', { class: 'step' });
+  const box = el('input', { type: 'checkbox', id: 'cb-' + step.id });
+  box.checked = Boolean(state[step.id]);
+  li.classList.toggle('checked', box.checked);
+  box.addEventListener('change', () => {
+    state[step.id] = box.checked;
+    li.classList.toggle('checked', box.checked);
+    save();
+    updateProgress();
+  });
+  const label = el('label', { for: 'cb-' + step.id });
+  label.append(el('span', { class: 'text' }, (step.optional ? '<span class="optional">TÙY CHỌN</span>' : '') + step.text));
+  if (step.expect) label.append(el('span', { class: 'expect' }, step.expect));
+  if (step.say) label.append(el('span', { class: 'say' }, step.say));
+  if (step.note) label.append(el('span', { class: 'note' }, step.note));
+  li.append(box, label);
+  if (step.code) {
+    const wrap = el('div', { class: 'code-wrap' });
+    const pre = el('pre');
+    const code = el('code');
+    code.textContent = step.code;
+    pre.append(code);
+    const copy = el('button', { class: 'copy', type: 'button' }, 'Copy');
+    copy.addEventListener('click', async (e) => {
+      e.preventDefault();
+      try { await navigator.clipboard.writeText(step.code); copy.textContent = 'Đã copy'; }
+      catch { copy.textContent = 'Không copy được'; }
+      setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+    });
+    wrap.append(pre, copy);
+    label.append(wrap);
+  }
+  return li;
+}
+
+function renderPart(part) {
+  const panel = el('section', { id: 'panel-' + part.id, role: 'tabpanel', 'aria-labelledby': 'tab-' + part.id });
+  panel.append(el('p', { class: 'part-intro' }, part.intro));
+
+  const prepCard = el('section', { class: 'card prep-card' });
+  const details = el('details', { class: 'prep' });
+  details.append(el('summary', {}, 'Chuẩn bị trước khi quay (không đưa vào video)'));
+  const prepList = el('ul', { class: 'steps' });
+  part.prep.forEach((s) => prepList.append(renderStep(s)));
+  details.append(prepList);
+  prepCard.append(details);
+  panel.append(prepCard);
+
+  for (const scene of part.scenes) {
+    const card = el('section', { class: 'card' });
+    const head = el('div', { class: 'card-head' });
+    head.append(
+      el('span', { class: 'scene-no' }, 'Cảnh ' + scene.no),
+      el('h2', {}, scene.title),
+      el('span', { class: 'count', 'data-count': part.id + '-' + scene.no }),
+    );
+    const ul = el('ul', { class: 'steps' });
+    scene.steps.forEach((s) => ul.append(renderStep(s)));
+    card.append(head, el('p', { class: 'goal' }, scene.goal), ul);
+    panel.append(card);
+  }
+  return panel;
+}
+
+let current = PARTS.some((p) => p.id === state.__part) ? state.__part : PARTS[0].id;
+
+function renderAll() {
+  const tabs = document.getElementById('tabs');
+  const parts = document.getElementById('parts');
+  for (const part of PARTS) {
+    const tab = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-' + part.id, 'aria-controls': 'panel-' + part.id },
+      `${part.tab}<small>${part.sub}</small>`);
+    tab.addEventListener('click', () => selectPart(part.id));
+    tabs.append(tab);
+    parts.append(renderPart(part));
+  }
+}
+
+function selectPart(id) {
+  current = id;
+  state.__part = id; save();
+  for (const part of PARTS) {
+    const on = part.id === id;
+    document.getElementById('tab-' + part.id).setAttribute('aria-selected', String(on));
+    document.getElementById('panel-' + part.id).hidden = !on;
+  }
+  updateProgress();
+  window.scrollTo({ top: 0 });
+}
+
+function updateProgress() {
+  const part = PARTS.find((p) => p.id === current);
+  let total = 0, done = 0;
+  for (const scene of part.scenes) {
+    const steps = scene.steps.filter((s) => s.id);
+    const sceneDone = steps.filter((s) => state[s.id]).length;
+    total += steps.length; done += sceneDone;
+    document.querySelector(`[data-count="${part.id}-${scene.no}"]`).textContent = `${sceneDone}/${steps.length} bước`;
+  }
+  document.getElementById('stepCount').textContent = `${done}/${total} bước`;
+  document.getElementById('progressBar').style.width = (total ? done / total * 100 : 0) + '%';
+}
+
+const THEMES = ['auto', 'light', 'dark'];
+const THEME_LABEL = { auto: 'tự động', light: 'sáng', dark: 'tối' };
+const themeBtn = document.getElementById('themeBtn');
+function setTheme(theme) {
+  if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', theme);
+  themeBtn.textContent = 'Giao diện: ' + THEME_LABEL[theme];
+  state.__theme = theme; save();
+}
+themeBtn.addEventListener('click', () => setTheme(THEMES[(THEMES.indexOf(state.__theme || 'auto') + 1) % THEMES.length]));
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  const part = PARTS.find((p) => p.id === current);
+  if (!confirm(`Bỏ tick toàn bộ các bước của "${part.tab}"?`)) return;
+  const ids = [
+    ...part.prep.map((s) => s.id),
+    ...part.scenes.flatMap((sc) => sc.steps.filter((s) => s.id).map((s) => s.id)),
+  ];
+  for (const id of ids) delete state[id];
+  save();
+  location.reload();
+});
+
+renderAll();
+selectPart(current);
+setTheme(state.__theme || 'auto');
+</script>
+</body>
+</html>

@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chuyển tiền đồng thời</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --stage: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --soft: #f1f5f9;
+    --accent: #1d4ed8;
+    --accent-soft: #dbeafe;
+    --ok: #047857;
+    --ok-soft: #d1fae5;
+    --risk: #b91c1c;
+    --risk-soft: #fee2e2;
+    --warn: #b45309;
+    --warn-soft: #fef3c7;
+    --code-bg: #0f172a;
+    --code-text: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+
+  /* Khung 1920×1080 cố định, co giãn vừa cửa sổ */
+  .viewport { position: fixed; inset: 0; }
+  .deck {
+    width: 1920px; height: 1080px;
+    position: absolute; left: 50%; top: 50%;
+    transform-origin: center center;
+  }
+  .slide {
+    position: absolute; inset: 0;
+    background: var(--stage);
+    padding: 72px 96px 88px;
+    display: none; flex-direction: column; gap: 36px;
+  }
+  .slide.active { display: flex; }
+
+  .kicker { font-size: 26px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 6px 0 0; font-size: 64px; line-height: 1.1; letter-spacing: -.01em; }
+  h2 { margin: 0; font-size: 34px; }
+  .lead { font-size: 30px; color: var(--muted); margin: 10px 0 0; }
+
+  .footer {
+    position: absolute; left: 96px; right: 96px; bottom: 32px;
+    display: flex; justify-content: space-between; font-size: 20px; color: var(--muted);
+  }
+
+  /* Slide 1 */
+  .s1 { display: grid; grid-template-columns: 1fr 1.55fr; gap: 48px; flex: 1; min-height: 0; }
+  .risks { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 18px; }
+  .risks li {
+    background: var(--risk-soft); color: var(--risk); border-radius: 18px;
+    padding: 20px 26px; font-size: 28px; font-weight: 600; line-height: 1.3;
+  }
+  .risks li span { display: block; font-size: 22px; font-weight: 400; color: #7f1d1d; margin-top: 4px; }
+  .data {
+    margin-top: 22px; background: var(--soft); border-radius: 18px; padding: 20px 26px;
+    font-size: 24px; line-height: 1.5;
+  }
+  .data b { color: var(--accent); }
+  .scenarios { display: grid; gap: 20px; margin-top: 18px; }
+  .scn {
+    display: grid; grid-template-columns: 200px 1fr; gap: 24px; align-items: center;
+    border: 2px solid var(--border); border-radius: 20px; padding: 22px 28px;
+  }
+  .scn .count { font-size: 72px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .scn .count small { display: block; font-size: 20px; font-weight: 600; color: var(--muted); margin-top: 6px; }
+  .scn .name { font-size: 30px; font-weight: 700; }
+  .scn .name code { font-size: 26px; background: var(--accent-soft); color: var(--accent); padding: 2px 10px; border-radius: 8px; margin-right: 10px; }
+  .scn .desc { font-size: 24px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+  .scn.cross .count { color: #1d4ed8; }
+  .scn.hot .count { color: #b45309; }
+  .scn.insufficient .count { color: #b91c1c; }
+  .total { font-size: 26px; text-align: right; color: var(--muted); margin-top: 4px; }
+  .total b { color: var(--text); font-size: 30px; }
+
+  /* Slide 2 */
+  .equation {
+    display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap;
+    background: var(--soft); border-radius: 24px; padding: 30px 32px;
+  }
+  .term { text-align: center; }
+  .term .v { font-size: 60px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .term .l { font-size: 21px; color: var(--muted); margin-top: 8px; }
+  .op { font-size: 52px; color: var(--muted); font-weight: 300; }
+  .term.result .v { color: var(--ok); }
+  .term.fail .v { color: var(--risk); }
+  .sep { width: 2px; height: 90px; background: var(--border); margin: 0 18px; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 28px; flex: 1; align-content: start; }
+  .check {
+    display: grid; grid-template-columns: 54px 1fr auto; align-items: center; gap: 18px;
+    border: 2px solid var(--border); border-radius: 16px; padding: 16px 22px;
+  }
+  .check .no {
+    width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--ok-soft); color: var(--ok); font-size: 26px; font-weight: 800;
+  }
+  .check .t { font-size: 26px; font-weight: 600; line-height: 1.25; }
+  .check .e { font-size: 26px; font-weight: 700; color: var(--ok); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Slide 3 */
+  .s3 { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; flex: 1; min-height: 0; }
+  .panel { border-radius: 24px; padding: 26px 30px; display: flex; flex-direction: column; gap: 14px; }
+  .panel.bad { background: var(--risk-soft); }
+  .panel.good { background: var(--ok-soft); }
+  .panel h3 { margin: 0; font-size: 32px; }
+  .panel.bad h3 { color: var(--risk); }
+  .panel.good h3 { color: var(--ok); }
+  .panel p { margin: 0; font-size: 24px; line-height: 1.4; }
+  .panel svg { width: 100%; height: auto; display: block; }
+  .bottom { display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; align-items: stretch; }
+  pre {
+    margin: 0; background: var(--code-bg); color: var(--code-text);
+    border-radius: 18px; padding: 22px 26px; font-size: 22px; line-height: 1.5; overflow: hidden;
+  }
+  pre .c { color: #94a3b8; }
+  pre .k { color: #93c5fd; }
+  .extra {
+    background: var(--warn-soft); color: #78350f; border-radius: 18px; padding: 20px 26px;
+    font-size: 23px; line-height: 1.45;
+  }
+  .extra b { color: var(--warn); }
+
+  /* Điều hướng: ẩn khi không di chuột, để không lọt vào video */
+  .nav {
+    position: fixed; right: 18px; bottom: 14px; display: flex; gap: 8px; align-items: center;
+    color: #94a3b8; font-size: 14px; opacity: 0; transition: opacity .3s;
+  }
+  body.mouse .nav { opacity: 1; }
+  .nav button {
+    background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 8px;
+    padding: 6px 12px; font: inherit; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="deck" id="deck">
+
+    <!-- Slide 1: rủi ro, dữ liệu, kịch bản -->
+    <section class="slide">
+      <div>
+        <div class="kicker">Chuyển tiền đồng thời</div>
+        <h1>1.000 lệnh chuyển khoản gửi cùng lúc</h1>
+      </div>
+      <div class="s1">
+        <div>
+          <h2>Rủi ro cần loại trừ</h2>
+          <ul class="risks">
+            <li>Tiền bị trừ sai hoặc sinh thêm<span>Hai lệnh cùng đọc một số dư rồi cùng ghi đè</span></li>
+            <li>Số dư âm<span>Nhiều lệnh cùng qua bước kiểm tra số dư</span></li>
+            <li>Deadlock<span>A→B và B→A chờ khóa của nhau</span></li>
+          </ul>
+          <div class="data">
+            <b>51 tài khoản</b> tạo mới cho mỗi lần chạy:<br>
+            42 người gửi, mỗi người nạp <b>100 triệu</b><br>
+            8 người gửi ít tiền, mỗi người <b>50.000 ₫</b><br>
+            1 tài khoản nhận "nóng"<br>
+            Mỗi người gửi <b>20 lệnh</b>, từ 10.000 đến 500.000 ₫
+          </div>
+        </div>
+        <div>
+          <h2>Ba kịch bản chạy xen nhau</h2>
+          <div class="scenarios">
+            <div class="scn cross">
+              <div class="count">546<small>42 × 13 lệnh</small></div>
+              <div>
+                <div class="name"><code>cross</code>Chuyển chéo</div>
+                <div class="desc">Mỗi người 5 lệnh cho tài khoản cặp và 8 lệnh cho người khác. A→B và B→A chạy cùng lúc</div>
+              </div>
+            </div>
+            <div class="scn hot">
+              <div class="count">294<small>42 × 7 lệnh</small></div>
+              <div>
+                <div class="name"><code>hot</code>Một tài khoản nóng</div>
+                <div class="desc">42 người cùng chuyển vào một tài khoản, tranh khóa đúng một dòng</div>
+              </div>
+            </div>
+            <div class="scn insufficient">
+              <div class="count">160<small>8 × 20 lệnh</small></div>
+              <div>
+                <div class="name"><code>insufficient</code>Không đủ tiền</div>
+                <div class="desc">Có 50.000 ₫, gửi 20 lệnh 20.000 ₫ cùng lúc: chỉ đủ tiền cho đúng 2 lệnh</div>
+              </div>
+            </div>
+          </div>
+          <div class="total">Tổng <b>1.000 lệnh</b> · dưới hạn mức 30 lệnh/phút mỗi người</div>
+        </div>
+      </div>
+      <div class="footer"><span>Digital Banking Simulator · TV3 Nhật</span><span>1 / 3</span></div>
+    </section>
+
+    <!-- Slide 2: kết quả mong đợi -->
+    <section class="slide">
+      <div>
+        <div class="kicker">Kết quả mong đợi</div>
+        <h1>Biết trước kết quả đúng, rồi mới chạy</h1>
+      </div>
+      <div class="equation">
+        <div class="term"><div class="v">546</div><div class="l">cross</div></div>
+        <div class="op">+</div>
+        <div class="term"><div class="v">294</div><div class="l">hot</div></div>
+        <div class="op">+</div>
+        <div class="term"><div class="v">16</div><div class="l">insufficient<br>8 người × 2 lệnh</div></div>
+        <div class="op">=</div>
+        <div class="term result"><div class="v">856</div><div class="l">completed</div></div>
+        <div class="sep"></div>
+        <div class="term fail"><div class="v">144</div><div class="l">failed<br>INSUFFICIENT_FUNDS</div></div>
+      </div>
+      <div class="checks">
+        <div class="check"><span class="no">1</span><span class="t">Tổng số dư mọi tài khoản</span><span class="e">= 0.00</span></div>
+        <div class="check"><span class="no">5</span><span class="t">failed bằng số response 422</span><span class="e">144</span></div>
+        <div class="check"><span class="no">2</span><span class="t">Tài khoản có số dư âm</span><span class="e">0</span></div>
+        <div class="check"><span class="no">6</span><span class="t">Đúng kịch bản completed/failed</span><span class="e">856/144</span></div>
+        <div class="check"><span class="no">3</span><span class="t">completed + failed bằng số lệnh gửi</span><span class="e">1.000</span></div>
+        <div class="check"><span class="no">7</span><span class="t">Đối soát sổ cái với số dư</span><span class="e">ok</span></div>
+        <div class="check"><span class="no">4</span><span class="t">completed bằng số response 201</span><span class="e">856</span></div>
+        <div class="check"><span class="no">8</span><span class="t">Số deadlock trước và sau</span><span class="e">bằng nhau</span></div>
+      </div>
+      <div class="footer"><span>Digital Banking Simulator · TV3 Nhật</span><span>2 / 3</span></div>
+    </section>
+
+    <!-- Slide 3: vì sao không deadlock -->
+    <section class="slide">
+      <div>
+        <div class="kicker">Vì sao không deadlock</div>
+        <h1>Luôn khóa theo số tài khoản tăng dần</h1>
+      </div>
+      <div class="s3">
+        <div class="panel bad">
+          <h3>✗ Khóa theo thứ tự gửi rồi nhận</h3>
+          <svg viewBox="0 0 760 270" role="img" aria-label="Hai lệnh khóa ngược thứ tự và chờ nhau">
+            <defs>
+              <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/>
+              </marker>
+              <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+              </marker>
+            </defs>
+            <rect x="20" y="20" width="200" height="70" rx="14" fill="#fff" stroke="#334155" stroke-width="2"/>
+            <text x="120" y="64" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Lệnh A→B</text>
+            <rect x="20" y="180" width="200" height="70" rx="14" fill="#fff" stroke="#334155" stroke-width="2"/>
+            <text x="120" y="224" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Lệnh B→A</text>
+            <rect x="540" y="20" width="200" height="70" rx="14" fill="#fff" stroke="#334155" stroke-width="2"/>
+            <text x="640" y="64" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Dòng A</text>
+            <rect x="540" y="180" width="200" height="70" rx="14" fill="#fff" stroke="#334155" stroke-width="2"/>
+            <text x="640" y="224" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Dòng B</text>
+            <line x1="222" y1="55" x2="536" y2="55" stroke="#334155" stroke-width="3" marker-end="url(#ab)"/>
+            <text x="380" y="44" text-anchor="middle" font-size="20" fill="#334155">giữ khóa</text>
+            <line x1="222" y1="215" x2="536" y2="215" stroke="#334155" stroke-width="3" marker-end="url(#ab)"/>
+            <text x="380" y="244" text-anchor="middle" font-size="20" fill="#334155">giữ khóa</text>
+            <line x1="222" y1="80" x2="536" y2="195" stroke="#b91c1c" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#ar)"/>
+            <line x1="222" y1="190" x2="536" y2="75" stroke="#b91c1c" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#ar)"/>
+            <text x="380" y="140" text-anchor="middle" font-size="22" font-weight="700" fill="#b91c1c">chờ nhau</text>
+          </svg>
+          <p>Mỗi lệnh giữ một dòng và chờ dòng kia: vòng chờ. PostgreSQL phải hủy một lệnh.</p>
+        </div>
+        <div class="panel good">
+          <h3>✓ Khóa theo số tài khoản tăng dần</h3>
+          <svg viewBox="0 0 760 270" role="img" aria-label="Hai lệnh cùng khóa dòng 001 trước, một lệnh xếp hàng">
+            <defs>
+              <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#047857"/>
+              </marker>
+            </defs>
+            <rect x="20" y="20" width="200" height="70" rx="14" fill="#fff" stroke="#334155" stroke-width="2"/>
+            <text x="120" y="64" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Lệnh A→B</text>
+            <rect x="20" y="180" width="200" height="70" rx="14" fill="#fff" stroke="#334155" stroke-width="2"/>
+            <text x="120" y="224" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Lệnh B→A</text>
+            <rect x="540" y="20" width="200" height="70" rx="14" fill="#fff" stroke="#047857" stroke-width="3"/>
+            <text x="640" y="52" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">① …0001</text>
+            <text x="640" y="78" text-anchor="middle" font-size="18" fill="#475569">khóa trước</text>
+            <rect x="540" y="180" width="200" height="70" rx="14" fill="#fff" stroke="#334155" stroke-width="2"/>
+            <text x="640" y="212" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">② …0002</text>
+            <text x="640" y="238" text-anchor="middle" font-size="18" fill="#475569">khóa sau</text>
+            <line x1="222" y1="55" x2="536" y2="55" stroke="#047857" stroke-width="3" marker-end="url(#ag)"/>
+            <text x="380" y="44" text-anchor="middle" font-size="20" fill="#047857">khóa ① rồi ②</text>
+            <line x1="222" y1="200" x2="536" y2="75" stroke="#047857" stroke-width="3" stroke-dasharray="10 7" marker-end="url(#ag)"/>
+            <text x="300" y="250" font-size="20" fill="#047857">cũng xin ① trước → xếp hàng</text>
+          </svg>
+          <p>Hai lệnh xin khóa cùng một thứ tự: lệnh sau chỉ xếp hàng chờ, không bao giờ thành vòng.</p>
+        </div>
+      </div>
+      <div class="bottom">
+<pre><span class="c">// transactions.service.ts · transfer()</span>
+<span class="k">const</span> shouldLockFromFirst =
+  fromAccountMeta.accountNumber &lt; dto.toAccountNumber;
+<span class="c">// SELECT ... FOR UPDATE: số nhỏ hơn khóa trước</span></pre>
+        <div class="extra">
+          <b>Khóa theo số tài khoản, không theo id:</b> request chỉ gửi số tài khoản đích.<br>
+          <b>Lệnh thất bại cũng vậy:</b> khi lưu giao dịch <code>failed</code>, hai tài khoản được khóa lại theo đúng thứ tự này, nên lệnh lỗi chạy xen lệnh thành công cũng không gây deadlock.
+        </div>
+      </div>
+      <div class="footer"><span>Digital Banking Simulator · TV3 Nhật</span><span>3 / 3</span></div>
+    </section>
+
+  </div>
+</div>
+
+<div class="nav" aria-label="Điều hướng slide">
+  <button type="button" id="prev">‹ Trước</button>
+  <span id="pos">1 / 3</span>
+  <button type="button" id="next">Sau ›</button>
+  <button type="button" id="full">Toàn màn hình (F)</button>
+</div>
+
+<script>
+const deck = document.getElementById('deck');
+const slides = [...deck.querySelectorAll('.slide')];
+
+// Số slide nằm trên URL (#2) để tải lại vẫn ở đúng slide
+let index = Math.min(Math.max((parseInt(location.hash.slice(1), 10) || 1) - 1, 0), slides.length - 1);
+
+function show(i) {
+  index = Math.min(Math.max(i, 0), slides.length - 1);
+  slides.forEach((s, n) => s.classList.toggle('active', n === index));
+  document.getElementById('pos').textContent = `${index + 1} / ${slides.length}`;
+  history.replaceState(null, '', '#' + (index + 1));
+}
+
+function fit() {
+  const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+  deck.style.transform = `translate(-50%, -50%) scale(${scale})`;
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); show(index + 1); }
+  else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); show(index - 1); }
+  else if (e.key === 'Home') show(0);
+  else if (e.key === 'End') show(slides.length - 1);
+  else if (e.key >= '1' && e.key <= String(slides.length)) show(Number(e.key) - 1);
+  else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+});
+document.getElementById('prev').addEventListener('click', () => show(index - 1));
+document.getElementById('next').addEventListener('click', () => show(index + 1));
+document.getElementById('full').addEventListener('click', toggleFullscreen);
+
+// Hiện thanh điều hướng khi di chuột, tự ẩn sau 2 giây
+let hideTimer;
+document.addEventListener('mousemove', () => {
+  document.body.classList.add('mouse');
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => document.body.classList.remove('mouse'), 2000);
+});
+
+window.addEventListener('resize', fit);
+fit();
+show(index);
+</script>
+</body>
+</html>
