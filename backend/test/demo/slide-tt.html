@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhóm 8 báo cáo cuối kỳ</title>
+<meta name="claude:search" content="Bộ slide báo cáo cuối kỳ cho đồ án mô phỏng ngân hàng số trên cloud. Người xem lật từng slide bằng phím mũi tên hoặc bấm chuột, rê chuột vào biểu đồ để xem số liệu. Nền trắng, tiêu đề xanh teal, có sơ đồ kiến trúc, luồng chuyển tiền, biểu đồ load test, và đánh giá AI. Còn gọi là deck thuyết trình, presentation.">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+  Slide báo cáo cuối kỳ. Mỗi <section class="slide"> là một slide 1280x720.
+  Điều khiển: mũi tên trái/phải, Space, PageUp/PageDown, Home/End. Phím F: toàn màn hình. Phím N: hiện/ẩn ghi chú người nói.
+  Biểu đồ vẽ bằng SVG trong script cuối file, rê chuột vào cột, điểm để xem số.
+*/
+:root{
+  --ink:#14211f; --ink-2:#4a5a57; --paper:#ffffff; --wash:#f1f5f3; --line:#d6dfdc;
+  --teal:#0f6b5e; --teal-soft:#dcefea; --amber:#9a6400; --amber-soft:#fbefd3; --red:#a5372f; --red-soft:#f8e1de; --green:#2b7a49; --green-soft:#e0f1e6;
+  --violet:#5b3f9e; --violet-soft:#ece6f8;
+  --c1:#00897b; --c2:#6a45c2; --c3:#b7791f; --grid:#e3e9e7;
+  --display:"Be Vietnam Pro",system-ui,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#2a3331;font-family:var(--display);color:var(--ink)}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#deck{width:1280px;height:720px;position:relative;transform-origin:center center}
+.slide{position:absolute;inset:0;background:var(--paper);padding:44px 64px 56px;display:none;flex-direction:column;gap:16px}
+.slide.on{display:flex}
+.kicker{font-size:30px;line-height:1.2;font-weight:800;color:var(--teal)}
+.kicker.ai{color:var(--violet)}
+.cover .kicker{font-size:15px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+h1{font-size:44px;line-height:1.15;margin:0;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
+h3{font-size:19px;margin:0 0 8px;font-weight:700}
+p,li{font-size:18px;line-height:1.45}
+p{margin:0}
+ul{margin:0;padding-left:20px} li{margin:3px 0}
+.small{font-size:15px;color:var(--ink-2)}
+.lead{font-size:19px;color:var(--ink-2)}
+.grid{display:grid;gap:14px;align-content:start}
+.g2{grid-template-columns:1fr 1fr} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)} .g6{grid-template-columns:repeat(6,1fr)}
+.g64{grid-template-columns:1.5fr 1fr} .g46{grid-template-columns:1fr 1.4fr} .g73{grid-template-columns:1.75fr 1fr}
+.box{border:1.5px solid var(--line);border-radius:12px;padding:13px 16px;background:var(--paper)}
+.box.tint{background:var(--wash);border-color:transparent}
+.box.hl{border-color:var(--teal);background:var(--teal-soft)}
+.box.ai{border-color:var(--violet);background:var(--violet-soft)}
+.box.warn{border-color:var(--amber);background:var(--amber-soft)}
+.box p,.box li{font-size:16.5px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--line);font-size:16px;vertical-align:top;line-height:1.35}
+th{font-size:13px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em}
+td b{white-space:nowrap}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+code{white-space:nowrap;font-family:var(--mono);font-size:.84em;background:var(--wash);padding:1px 5px;border-radius:5px}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.ok{background:var(--green-soft);color:var(--green)} .wip{background:var(--amber-soft);color:var(--amber)} .late{background:var(--red-soft);color:var(--red)} .new{background:var(--teal-soft);color:var(--teal)} .vio{background:var(--violet-soft);color:var(--violet)}
+.notes{display:none;position:absolute;left:0;right:0;bottom:0;background:#14211fee;color:#fff;padding:14px 64px 38px;font-size:15px;line-height:1.5;z-index:5}
+body.show-notes .slide.on .notes{display:block}
+.num{font-family:var(--mono);font-weight:600;color:var(--teal)}
+/* mục lục */
+.agenda{display:grid;grid-template-columns:1fr 1fr;gap:9px 18px;max-width:1100px}
+.ag{display:flex;gap:12px;align-items:baseline;padding:10px 16px;border-radius:10px;border:1.5px solid var(--line)}
+.ag.ai{border-color:var(--violet)} .ag.ai .num{color:var(--violet)}
+.ag b{font-size:19px}
+.ag .num{font-size:17px;min-width:36px}
+/* sơ đồ */
+.node{border:2px solid var(--teal);border-radius:10px;padding:9px 11px;text-align:center;font-weight:700;font-size:16px;background:#fff;display:flex;flex-direction:column;justify-content:center;line-height:1.25}
+.node small{display:block;font-weight:500;color:var(--ink-2);font-size:13.5px;margin-top:3px}
+.node.dash{border-style:dashed;border-color:var(--ink-2)}
+.node.ai{border-color:var(--violet);background:var(--violet-soft)}
+.node.db{border-radius:10px 10px 18px 18px;background:var(--teal-soft)}
+.badge{display:inline-block;font-family:var(--mono);font-weight:700;color:#fff;background:var(--teal);border-radius:999px;width:22px;height:22px;line-height:22px;font-size:12px;text-align:center;margin-right:4px;flex:none}
+.node.dash .badge{background:var(--ink-2)} .node.ai .badge{background:var(--violet)}
+.arr{align-self:center;justify-self:center;color:var(--teal);font-weight:800;font-size:22px}
+.arr.v{font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:6px}
+.chips span{background:var(--teal-soft);border-radius:6px;padding:3px 8px;font-size:13px;font-weight:600;color:var(--teal)}
+.flow{display:flex;align-items:stretch;gap:8px}
+.flow .node{flex:1}
+.stat{border-radius:12px;padding:13px 16px;background:var(--wash)}
+.stat .big{font-size:38px;font-weight:800;color:var(--teal);line-height:1.1;font-variant-numeric:tabular-nums}
+.stat .big small{font-size:18px;font-weight:700;margin-left:3px}
+.stat p{font-size:15px;color:var(--ink-2);margin-top:4px;line-height:1.35}
+.stat.ai{background:var(--violet-soft)} .stat.ai .big{color:var(--violet)}
+.stat.amb{background:var(--amber-soft)} .stat.amb .big{color:var(--amber)}
+.cover{justify-content:center;background:linear-gradient(135deg,#0f6b5e 0%,#0b4d44 100%);color:#fff}
+.cover .kicker{color:#a9e3d7} .cover p{color:#d9f0ea}
+.pg{position:absolute;right:64px;bottom:18px;font-family:var(--mono);font-size:13px;color:var(--ink-2)}
+.cover .pg{color:#a9e3d7}
+.shot{display:block;width:100%;border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 10px #0001}
+.cap{font-size:13px;color:var(--ink-2);margin-top:4px;text-align:center}
+.zone-auth{border-color:#1f6fb2!important;background:#e3effa!important} .zone-tx{border-color:var(--teal)!important;background:var(--teal-soft)!important}
+.zone-bg{border-color:#9a6400!important;background:var(--amber-soft)!important} .zone-ui{border-color:#b03a7a!important;background:#f8e4ef!important}
+.zone-cloud{border-color:#4a5a57!important;background:var(--wash)!important} .zone-ai{border-color:var(--violet)!important;background:var(--violet-soft)!important}
+.legend{display:flex;flex-wrap:wrap;gap:8px}
+.legend span{border:2px solid;border-radius:999px;padding:3px 12px;font-size:14px;font-weight:700}
+.arch2{display:grid;grid-template-columns:140px 26px 1fr 84px 260px;grid-template-rows:auto 22px auto 22px auto auto;gap:6px 0;flex:1;align-content:start}
+.arch2 .node{font-size:15.5px}
+.arch2 .node small{font-size:13px}
+/* các bước có đánh số */
+.steps{display:grid;gap:8px}
+.step{display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:start;padding:9px 12px;border-radius:10px;background:var(--wash)}
+.step .n{font-family:var(--mono);font-weight:700;color:#fff;background:var(--teal);border-radius:999px;width:28px;height:28px;line-height:28px;text-align:center;font-size:14px}
+.step b{font-size:16.5px} .step p{font-size:15.5px;color:var(--ink-2);margin-top:2px;line-height:1.4}
+.step.err{background:var(--red-soft)} .step.err .n{background:var(--red)}
+.step.ai .n{background:var(--violet)}
+/* sơ đồ luồng chuyển tiền: hàng 2 là luồng chính, hàng 4 là các nhánh thoát */
+.txf{display:grid;grid-template-columns:118px 17px 148px 17px 136px 17px 140px 17px 144px 17px 248px 17px 126px;grid-template-rows:26px auto 30px auto auto;gap:4px 0}
+.txf>*{position:relative;z-index:1}
+.txf .zone{grid-column:3/14;grid-row:1/3;z-index:0;margin:0 -8px -8px;border:2px dashed var(--teal);border-radius:14px;background:#f5faf8;padding:4px 12px;font-size:13px;font-weight:700;color:var(--teal)}
+.txf .lbl{grid-column:1;grid-row:1;font-size:13px;font-weight:700;color:var(--ink-2);padding-top:4px}
+.txf .arr{font-size:18px}
+.txf code{white-space:normal;font-size:11.5px;padding:0 3px}
+.tn{border:2px solid var(--teal);border-radius:10px;background:#fff;padding:8px 10px;font-size:13px;line-height:1.38;color:var(--ink-2)}
+.tn b{display:flex;align-items:center;font-size:14.5px;color:var(--ink);margin-bottom:4px}
+.tn .op{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--teal);margin-top:2px}
+.tn .op+.tbl{margin-top:0}
+.tn .tbl{display:block;margin-top:3px}
+.tn.pre{border-color:var(--ink-2)} .tn.pre .badge{background:var(--ink-2)}
+.tn.end{border-color:var(--green);background:var(--green-soft)} .tn.end .badge{background:var(--green)}
+.dn{align-self:center;text-align:center;font-size:12px;font-weight:700;line-height:1.1;color:var(--red)}
+.dn.amb{color:var(--amber)}
+.te{align-self:start;border:1.5px solid var(--red);background:var(--red-soft);border-radius:8px;padding:6px 9px;font-size:12.5px;line-height:1.35}
+.te b{color:var(--red)}
+.te.amb{border-color:var(--amber);background:var(--amber-soft)} .te.amb b{color:var(--amber)}
+.te.fail{border-style:dashed}
+.te ul{padding-left:16px;margin-top:3px} .te li{font-size:12.5px;line-height:1.35;margin:1px 0}
+/* hộp kết quả */
+.res{display:flex;gap:8px;align-items:center;font-size:15px;font-weight:600}
+/* biểu đồ */
+.chart{width:100%;display:block;overflow:visible}
+.chart text{font-family:var(--display);fill:var(--ink-2);font-size:12.5px}
+.chart .t-ink{fill:var(--ink);font-weight:600}
+.chart .t-val{fill:var(--ink);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.chart .gl{stroke:var(--grid);stroke-width:1}
+.chart .axis{stroke:#b9c6c2;stroke-width:1}
+.chart .ref{stroke:var(--ink-2);stroke-width:1.5;stroke-dasharray:5 4}
+.chart .hit{fill:transparent;cursor:pointer}
+.chart .mk{cursor:pointer}
+.ck{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--ink-2);align-items:center}
+.ck i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.ck i.ln{height:3px;border-radius:2px;width:18px;vertical-align:3px}
+.ck i.dsh{height:0;border-top:2px dashed var(--ink-2);border-radius:0;width:18px;vertical-align:3px}
+/* chữ lớn cho slide ít nội dung */
+.big-li h3{font-size:22px;margin-bottom:12px} .big-li li{font-size:19px;margin:9px 0}
+#tip{position:fixed;pointer-events:none;background:#14211f;color:#fff;font-family:var(--display);font-size:14px;line-height:1.4;padding:7px 10px;border-radius:8px;box-shadow:0 4px 14px #0003;opacity:0;transition:opacity .08s;z-index:20;max-width:300px}
+#tip b{font-weight:700}
+@media print{#stage{position:static}.slide{display:flex!important;position:relative;page-break-after:always}#deck{transform:none!important;height:auto}}
+</style>
+</head>
+<body>
+<div id="stage"><div id="deck">
+
+<!-- 1 -->
+<section class="slide cover">
+  <div class="kicker">Cloud Application Development · Project 4</div>
+  <h1 style="font-size:60px">Digital Banking Simulator</h1>
+  <p style="font-size:24px">Báo cáo cuối kỳ · Nhóm 8</p>
+  <p style="font-size:16px">14/12/2026 · GVHD: TS. Dương Lê Minh</p>
+  <div class="notes">Bài trình bày gồm kiến trúc tổng quan, luồng và kỹ thuật của các use case chính, và số liệu đo được trên hệ thống chạy thật.</div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <div class="kicker">Nội dung trình bày</div>
+  <div class="agenda">
+    <div class="ag"><span class="num">01</span><b>Kiến trúc tổng quan</b></div>
+    <div class="ag"><span class="num">05</span><b>Outbox, worker và đối soát</b></div>
+    <div class="ag"><span class="num">02</span><b>Triển khai trên AWS</b></div>
+    <div class="ag"><span class="num">06</span><b>Bảo mật và audit</b></div>
+    <div class="ag"><span class="num">03</span><b>Đăng ký, đăng nhập</b></div>
+    <div class="ag ai"><span class="num">07</span><b>Phát hiện bất thường bằng AI</b></div>
+    <div class="ag"><span class="num">04</span><b>Chuyển tiền</b></div>
+    <div class="ag"><span class="num">08</span><b>Hiệu năng và khôi phục</b></div>
+  </div>
+  <div class="notes">Phần 01 và 02 là bức tranh chung. Phần 03 đến 07 đi vào từng use case: luồng xử lý và kỹ thuật. Phần 08 là số liệu đo trên máy dev và trên EC2.</div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <div class="kicker">01 · Kiến trúc tổng quan</div>
+  <div class="legend">
+    <span class="zone-auth" style="color:#1f6fb2">Xác thực, audit</span><span class="zone-tx" style="color:var(--teal)">Chuyển tiền</span>
+    <span class="zone-bg" style="color:var(--amber)">Xử lý nền, đối soát</span><span class="zone-ui" style="color:#b03a7a">Giao diện</span>
+    <span class="zone-cloud" style="color:var(--ink-2)">Cloud, vận hành</span><span class="zone-ai" style="color:var(--violet)">AI</span>
+  </div>
+  <div class="arch2">
+    <div class="node" style="grid-column:1;grid-row:1/4">Người dùng<small>Customer, Operator, Auditor, Admin</small></div>
+    <div class="arr" style="grid-column:2;grid-row:1/4">→</div>
+    <div style="grid-column:3;grid-row:1;display:grid;grid-template-columns:0.7fr 1.25fr 24px 1fr;gap:6px;align-items:stretch">
+      <div class="node zone-cloud"><span><span class="badge">1</span>DNS</span></div>
+      <div class="node zone-cloud"><span><span class="badge">2</span>Reverse proxy</span><small>kết thúc HTTPS, định tuyến</small></div>
+      <div class="arr">→</div>
+      <div class="node zone-ui"><span><span class="badge">3</span>Web client</span><small>4 giao diện theo vai trò</small></div>
+    </div>
+    <div class="node zone-cloud" style="grid-column:5;grid-row:1"><span><span class="badge">9</span>Giám sát</span><small>metrics, dashboard SLO, uptime</small></div>
+    <div class="arr v" style="grid-column:3;grid-row:2">↓ /api</div>
+    <div class="node" style="grid-column:3;grid-row:3"><span><span class="badge">4</span>Ứng dụng API, stateless</span>
+      <div class="chips">
+        <span class="zone-auth" style="border:1.5px solid">Định danh, OTP, phân quyền</span>
+        <span class="zone-tx" style="border:1.5px solid">Tài khoản</span>
+        <span class="zone-tx" style="border:1.5px solid">Chuyển tiền, sổ cái</span>
+        <span class="zone-auth" style="border:1.5px solid">Audit</span>
+        <span class="zone-ai" style="border:1.5px solid">Xử lý cảnh báo</span>
+        <span class="zone-bg" style="border:1.5px solid">Đối soát</span>
+      </div>
+    </div>
+    <div class="arr v" style="grid-column:3;grid-row:4">↓ một DB transaction: nghiệp vụ + audit + sự kiện</div>
+    <div class="node db" style="grid-column:3;grid-row:5"><span><span class="badge">5</span>Database giao dịch</span><small>dữ liệu nghiệp vụ, sổ cái, audit log, hàng đợi sự kiện</small></div>
+    <div class="arr" style="grid-column:4;grid-row:5;font-size:15px;text-align:center;line-height:1.2">←<br><small style="font-size:12.5px;font-weight:600">lấy sự kiện</small></div>
+    <div class="node zone-bg" style="grid-column:5;grid-row:5"><span><span class="badge">6</span>Worker chạy nền</span><small>chấm điểm bất thường, đối soát hằng ngày, quét giao dịch treo</small></div>
+    <div style="grid-column:3;grid-row:6;display:flex;justify-content:flex-end">
+      <div class="node zone-cloud" style="width:58%"><span>⇣ <span class="badge">8</span>Kho backup</span><small>ngoài máy chủ, mỗi giờ</small></div>
+    </div>
+    <div class="node ai" style="grid-column:5;grid-row:6"><span><span class="badge">7</span>Chấm điểm rủi ro</span><small>worker gọi</small></div>
+  </div>
+  <p class="small">Sơ đồ logic, chỉ ghi vai trò của thành phần. Mọi thành phần trên sơ đồ đã chạy thật.</p>
+  <div class="notes">Ba ý chính: API stateless; nghiệp vụ, audit và sự kiện ghi trong cùng một transaction; mọi việc nặng hay có thể lỗi (chấm điểm, đối soát) chạy ở worker, không làm chậm chuyển tiền.</div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <div class="kicker">02 · Triển khai trên AWS</div>
+  <div style="display:grid;grid-template-columns:170px 30px 1fr 30px 220px;gap:10px 0;align-items:stretch;flex:1">
+    <div style="display:grid;gap:10px;grid-row:1/3">
+      <div class="node">Trình duyệt<small>HTTPS</small></div>
+      <div class="node zone-cloud">DuckDNS<small>tên miền trỏ Elastic IP</small></div>
+      <div class="node zone-cloud">GitHub Actions<small>CI mỗi PR, deploy khi merge main</small></div>
+    </div>
+    <div class="arr" style="grid-row:1/3">→</div>
+    <div class="box" style="grid-row:1/3;border:2px solid var(--ink-2);padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+      <b style="font-size:17px">EC2 t3.small · 2 vCPU, 2 GB RAM · Sydney (ap-southeast-2)</b>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex:1">
+        <div class="node zone-cloud">caddy<small>Let's Encrypt, HTTP/3</small></div>
+        <div class="node zone-ui">frontend<small>nginx, React</small></div>
+        <div class="node">backend<small>NestJS, <code>/api</code></small></div>
+        <div class="node zone-bg">worker<small>cùng image backend</small></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex:1">
+        <div class="node db">db<small>PostgreSQL 16</small></div>
+        <div class="node zone-cloud">migrate<small>chạy xong mới mở backend</small></div>
+        <div class="node ai">scoring<small>Python, Isolation Forest</small></div>
+        <div class="node zone-cloud">giám sát<small>Prometheus, Grafana, cAdvisor, node-exporter</small></div>
+      </div>
+      <p class="small">11 service trong một file docker compose. Security group chỉ mở 80, 443; cổng 22 chỉ cho IP quản trị. Chỉ caddy nhận kết nối từ ngoài; database, backend, scoring chỉ nghe trong mạng Docker.</p>
+    </div>
+    <div class="arr" style="grid-row:1/3">→</div>
+    <div style="display:grid;gap:10px;grid-row:1/3">
+      <div class="node zone-cloud">S3<small>pg_dump mỗi giờ, giữ 7 ngày, mã hóa, chặn public</small></div>
+      <div class="node zone-cloud">SSM Parameter Store<small>secret, kéo về lúc deploy</small></div>
+      <div class="node zone-cloud">IAM role<small>EC2 chỉ đọc ghi đúng bucket, đúng tham số</small></div>
+      <div class="node zone-cloud">AWS Budgets<small>cảnh báo ở 30 USD</small></div>
+    </div>
+  </div>
+  <div class="notes">Toàn bộ hạ tầng khai báo bằng Terraform: mạng, EC2, Elastic IP, IAM, S3, budget. Ứng dụng chạy bằng docker compose như ADR 006. Secret không nằm trong repo hay trong image.</div>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <div class="kicker">2.2 · CI/CD, hạ tầng dạng code, giám sát</div>
+  <div class="flow" style="height:120px">
+    <div class="node">Pull Request<small>review bắt buộc</small></div>
+    <div class="arr">→</div>
+    <div class="node">CI<small>lint, unit test, migration, e2e trên PostgreSQL thật, build 3 image, test Python</small></div>
+    <div class="arr">→</div>
+    <div class="node">Merge main</div>
+    <div class="arr">→</div>
+    <div class="node">Deploy<small>mở cổng 22 tạm cho runner, SSH, <code>deploy.sh</code></small></div>
+    <div class="arr">→</div>
+    <div class="node zone-tx">Kiểm tra <code>/api/health</code><small>đóng cổng 22, xóa key</small></div>
+  </div>
+  <div class="grid g3">
+    <div class="box"><h3>Deploy an toàn</h3><ul>
+      <li>Ghim host key của server</li>
+      <li>Secret kéo từ SSM; <code>check-env.sh</code> chặn deploy nếu còn giá trị dev</li>
+      <li>Migration lỗi thì dừng, backend mới không khởi động</li></ul></div>
+    <div class="box"><h3>Terraform</h3><ul>
+      <li>Mạng, EC2, Elastic IP, IAM, S3, budget</li>
+      <li>User data cài Docker, tạo swap</li>
+      <li>IAM user cho CI chỉ được sửa rule cổng 22</li></ul></div>
+    <div class="box"><h3>Giám sát</h3><ul>
+      <li>4 golden signals trên Grafana</li>
+      <li>Ô SLO đổi màu theo ngưỡng</li>
+      <li>UptimeRobot gọi health mỗi phút, lỗi 2 lần thì gửi email</li></ul></div>
+  </div>
+  <div class="notes">CI chạy cho cả backend, frontend và dịch vụ Python. Deploy tự động khi merge main, có bước kiểm tra health sau deploy. Cổng 22 chỉ mở trong lúc deploy cho đúng IP của runner.</div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <div class="kicker">03 · Đăng ký bằng số điện thoại và OTP</div>
+  <div class="grid g64" style="flex:1">
+    <div class="steps">
+      <div class="step"><span class="n">1</span><div><b>Xin OTP</b><p>Sinh 6 số, lưu bản băm bcrypt, hạn 5 phút; gửi qua interface <code>SmsSender</code></p></div></div>
+      <div class="step"><span class="n">2</span><div><b>Xác thực OTP</b><p>Dùng một lần; sai 5 lần thì mã hết hiệu lực, trả <code>423</code></p></div></div>
+      <div class="step"><span class="n">3</span><div><b>Tạo user và tài khoản</b><p>User, tài khoản VND, audit log trong cùng một transaction; mật khẩu bcrypt cost 12</p></div></div>
+      <div class="step"><span class="n">4</span><div><b>Đăng nhập</b><p>Khách hàng bằng số điện thoại, nhân viên bằng email; JWT hạn 15 phút</p></div></div>
+      <div class="step"><span class="n">5</span><div><b>Mỗi request</b><p>Đọc lại trạng thái và vai trò trong DB: khóa user có hiệu lực ngay, không cần danh sách đen token</p></div></div>
+    </div>
+    <div style="display:grid;gap:12px;align-content:start">
+      <div class="box hl"><h3>Chống lạm dụng OTP</h3><ul>
+        <li>Mỗi số điện thoại chờ 60 giây giữa hai lần xin</li>
+        <li>Giới hạn theo IP chống gửi SMS hàng loạt</li>
+        <li>Không lưu mã gốc, chỉ lưu bản băm</li></ul></div>
+      <div class="box"><h3>Chống dò mật khẩu</h3><ul>
+        <li>5 lần mỗi phút theo IP, quá thì <code>429</code></li>
+        <li>Sai 5 lần trong 15 phút thì khóa, <code>423</code></li>
+        <li>Sai số điện thoại hay sai mật khẩu cùng một lỗi</li></ul></div>
+    </div>
+  </div>
+  <div class="notes">Bản cuối đổi đăng ký sang số điện thoại có OTP theo góp ý. SMS thật chưa tích hợp; chỗ gửi đã tách thành interface SmsSender nên chỉ cần thêm một lớp gửi qua nhà mạng. Chế độ sandbox hiện mã OTP chỉ bật khi demo, không để trên cloud.</div>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <div class="kicker">04 · Chuyển tiền trong một DB transaction</div>
+  <div class="txf">
+    <div class="lbl">Trước BEGIN</div>
+    <div class="zone">BEGIN &nbsp;·&nbsp; một DB transaction, mọi bước dưới đây cùng commit hoặc cùng rollback &nbsp;·&nbsp; COMMIT</div>
+
+    <!-- luồng chính -->
+    <div class="tn pre" style="grid-column:1;grid-row:2"><b><span class="badge">0</span>Đầu vào</b>Có Idempotency-Key, dài tối đa 64 ký tự<br>Số tiền ≤ 1 tỷ<br>Băm SHA-256 nội dung request</div>
+    <div class="arr" style="grid-column:2;grid-row:2">→</div>
+    <div class="tn" style="grid-column:3;grid-row:2"><b><span class="badge">1</span>Giữ chỗ key</b><code>INSERT ... ON CONFLICT DO NOTHING</code>, hạn 24 giờ. Chèn được thì request này là chủ của key; request trùng tới cùng lúc phải chờ</div>
+    <div class="arr" style="grid-column:4;grid-row:2">→</div>
+    <div class="tn" style="grid-column:5;grid-row:2"><b><span class="badge">2</span>Đọc TK gửi</b>Chưa khóa, chỉ lấy số tài khoản để sắp thứ tự. Phải thuộc user, không phải quỹ hệ thống</div>
+    <div class="arr" style="grid-column:6;grid-row:2">→</div>
+    <div class="tn" style="grid-column:7;grid-row:2"><b><span class="badge">3</span>Khóa 2 TK</b><code>SELECT ... FOR UPDATE</code>, số tài khoản nhỏ khóa trước: hai lệnh chuyển ngược chiều không deadlock</div>
+    <div class="arr" style="grid-column:8;grid-row:2">→</div>
+    <div class="tn" style="grid-column:9;grid-row:2"><b><span class="badge">4</span>Kiểm tra</b>Trên dữ liệu vừa khóa:<br>cả hai tài khoản <code>ACTIVE</code><br>số dư ≥ số tiền, so bằng số nguyên đơn vị xu</div>
+    <div class="arr" style="grid-column:10;grid-row:2">→</div>
+    <div class="tn" style="grid-column:11;grid-row:2"><b><span class="badge">5</span>Ghi 6 bảng</b>
+      <span class="op">UPDATE</span>
+      <span class="tbl"><code>accounts</code> 2 dòng: <code>balance</code> trừ ở TK gửi, cộng ở TK nhận, <code>RETURNING</code> số dư mới</span>
+      <span class="tbl"><code>idempotency_keys</code> dòng ở bước 1: id giao dịch, mã <code>201</code>, response</span>
+      <span class="op">INSERT</span>
+      <span class="tbl"><code>transactions</code> 1 dòng <code>completed</code></span>
+      <span class="tbl"><code>ledger_entries</code> 2 dòng DEBIT, CREDIT kèm số dư sau</span>
+      <span class="tbl"><code>audit_logs</code>, <code>outbox_events</code> mỗi bảng 1 dòng <code>TRANSFER_COMPLETED</code></span></div>
+    <div class="arr" style="grid-column:12;grid-row:2">→</div>
+    <div class="tn end" style="grid-column:13;grid-row:2"><b><span class="badge">6</span>COMMIT</b>Trigger trong DB chạy lúc commit: đúng 1 debit, 1 credit cân nhau, sai thì hủy cả transaction<br><br>Trả <code>201</code> và số dư mới</div>
+
+    <!-- nhánh thoát -->
+    <div class="dn" style="grid-column:1;grid-row:3">↓ sai</div>
+    <div class="dn amb" style="grid-column:3;grid-row:3">↓ key đã có</div>
+    <div class="dn" style="grid-column:5;grid-row:3">↓ không hợp lệ</div>
+    <div class="dn" style="grid-column:7;grid-row:3">↓ không thấy</div>
+    <div class="dn" style="grid-column:9;grid-row:3">↓ không đạt</div>
+
+    <div class="te" style="grid-column:1;grid-row:4"><b>400</b> thiếu key, key quá dài, vượt hạn mức</div>
+    <div class="te amb" style="grid-column:3;grid-row:4">Cùng nội dung: trả lại kết quả cũ, kể cả lỗi <code>422</code> đã lưu<br>Khác nội dung: <b>409</b></div>
+    <div class="te" style="grid-column:5;grid-row:4"><b>404</b> không thấy TK gửi<br><b>422</b> gửi cho chính mình</div>
+    <div class="te" style="grid-column:7;grid-row:4"><b>404</b> không thấy TK nhận</div>
+    <div class="te" style="grid-column:9;grid-row:4"><b>422</b> tài khoản bị khóa hoặc không đủ số dư</div>
+    <div class="arr" style="grid-column:10;grid-row:4;align-self:start;color:var(--red)">→</div>
+    <div class="te fail" style="grid-column:11/14;grid-row:4/6"><b>ROLLBACK, trả connection, rồi mở transaction riêng</b><ul>
+      <li>Giữ chỗ lại key, <code>ON CONFLICT DO NOTHING</code></li>
+      <li>Khóa <code>FOR KEY SHARE</code> hai TK theo đúng thứ tự ở bước 3</li>
+      <li>Lưu giao dịch <code>failed</code> kèm <code>failure_reason</code>, không ghi sổ cái</li>
+      <li>Key lưu kết quả <code>422</code>, audit <code>TRANSFER_FAILED</code></li>
+    </ul><b>Trả 422</b></div>
+    <p class="small" style="grid-column:1/10;grid-row:5;font-size:13.5px;padding-top:6px">Lỗi trước bước 4: ROLLBACK, không lưu gì, kể cả chỗ giữ key. Chỉ lỗi nghiệp vụ ở bước 4 mới lưu thành giao dịch <code>failed</code>.</p>
+  </div>
+
+  <div class="grid g3" style="margin-top:auto;gap:10px">
+    <div class="box hl" style="padding:9px 13px"><p style="font-size:14px"><b>Tiền:</b> <code>numeric(18,2)</code> trong DB, chuỗi ở TypeScript và JSON. Cộng trừ bằng SQL, không có phép tính số thực.</p></div>
+    <div class="box" style="padding:9px 13px"><p style="font-size:14px"><b>Client giữ key:</b> sinh key khi mở form; lỗi mạng hay <code>5xx</code> thì gửi lại cùng key; <code>4xx</code> thì đổi key.</p></div>
+    <div class="box" style="padding:9px 13px"><p style="font-size:14px"><b>Bảo vệ ở tầng DB:</b> user ứng dụng chỉ có <code>SELECT</code>, <code>INSERT</code> trên sổ cái và audit log; trigger chặn sửa, xóa.</p></div>
+  </div>
+  <div class="notes">Đây là use case trọng tâm. Bước 0 chặn lỗi nhập liệu trước khi mở transaction. Key được giữ chỗ đầu tiên nên hai request cùng key tới đồng thời chỉ một request được xử lý, request kia trả lại kết quả của request đầu. Hai tài khoản luôn khóa theo thứ tự số tài khoản nên không deadlock. Mọi thay đổi tiền nằm trong một transaction, lỗi ở bước nào cũng không để lại nửa giao dịch. Lỗi nghiệp vụ được lưu lại ở transaction riêng, sau khi đã nhả khóa, để người gửi thấy lệnh thất bại trong lịch sử.</div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <div class="kicker">4.2 · Ba tình huống lỗi</div>
+  <div class="grid g3">
+    <div class="box"><h3>Trừ xong, cộng lỗi</h3><p>Cùng một transaction nên rollback cả hai phía. Test e2e chèn lỗi ở từng bước của luồng.</p></div>
+    <div class="box"><h3>Timeout rồi gửi lại</h3><p>Idempotency-Key trả lại đúng kết quả, kể cả kết quả lỗi. Hai request cùng key tới đồng thời chỉ tạo một giao dịch.</p></div>
+    <div class="box"><h3>Service chết giữa chừng</h3><p>DB tự rollback transaction dở. Worker quét giao dịch treo quá 15 phút: chưa có sổ cái thì <code>failed</code>, có rồi thì báo kiểm tra tay.</p></div>
+  </div>
+  <div class="grid g73" style="flex:1">
+    <div class="box" style="padding:12px 16px 6px">
+      <h3>1.000 lệnh bắn cùng lúc, chạy lại 5 lần</h3>
+      <div class="ck" style="margin-bottom:4px"><span><i style="background:var(--c1)"></i>Completed</span><span><i style="background:var(--c3)"></i>Failed, đúng số tính trước</span></div>
+      <svg class="chart" id="ch-conc" viewBox="0 0 620 196"></svg>
+    </div>
+    <div class="grid" style="gap:10px">
+      <div class="stat"><div class="big">0</div><p>deadlock trong 5.000 lệnh, có 294 lệnh dồn vào một tài khoản nóng</p></div>
+      <div class="stat"><div class="big">0 <small>đ</small></div><p>tổng số dư toàn hệ thống sau mỗi lần; đối soát OK</p></div>
+      <div class="stat"><div class="big">79 đến 105</div><p>lệnh mỗi giây; độ trễ là thời gian xếp hàng, nghẽn ở CPU Node một luồng</p></div>
+    </div>
+  </div>
+  <div class="notes">Bộ 1.000 lệnh gồm 546 chuyển chéo, 294 dồn vào một tài khoản, 160 lệnh cố tình thiếu số dư. Kết quả đúng bằng con số tính trước và giống hệt nhau qua 5 lần: 856 completed, 144 failed.</div>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <div class="kicker">05 · Outbox, worker và đối soát</div>
+  <div class="grid g46" style="flex:1">
+    <div class="steps">
+      <div class="step"><span class="n">1</span><div><b>Outbox</b><p>Sự kiện ghi cùng transaction chuyển tiền, ứng dụng chết cũng không mất</p></div></div>
+      <div class="step"><span class="n">2</span><div><b>Worker lấy sự kiện</b><p><code>FOR UPDATE SKIP LOCKED</code>, mỗi sự kiện một transaction; thử lại sau 5, 10, 20 giây, lần thứ 5 thì <code>failed</code></p></div></div>
+      <div class="step"><span class="n">3</span><div><b>Chống xử lý trùng</b><p>Cờ gian lận duy nhất theo cặp giao dịch, luật</p></div></div>
+      <div class="step"><span class="n">4</span><div><b>Đối soát hằng ngày</b><p>Snapshot REPEATABLE READ, không khóa bảng; 3 kiểm tra: số dư từng tài khoản so với sổ cái, tổng số dư bằng 0, sổ cái từng giao dịch; báo cáo chỉ thêm dòng</p></div></div>
+      <div class="step"><span class="n">5</span><div><b>Quét giao dịch treo</b><p>Mỗi 5 phút</p></div></div>
+    </div>
+    <div style="display:grid;gap:8px;align-content:start">
+      <img class="shot" src="img/doi-soat-lech.jpg" alt="Báo cáo đối soát phát hiện lệch">
+      <p class="cap">Demo: sửa thẳng số dư một tài khoản trong DB, đối soát báo đúng tài khoản lệch 1.000.000 đ</p>
+      <div class="box tint"><p>Khi tải 10× trên EC2, outbox dồn tới <b>2.609</b> sự kiện và worker xử lý hết trong khoảng <b>75 giây</b> sau khi tải dừng. Lệnh chuyển tiền không bị ảnh hưởng.</p></div>
+    </div>
+  </div>
+  <div class="notes">Outbox tách chuyển tiền khỏi việc phụ: chấm điểm hay lỗi worker không làm hỏng lệnh chuyển. Đối soát là lưới an toàn cuối cùng: nếu ai đó sửa số dư ngoài luồng, sổ cái kép cho biết ngay tài khoản nào lệch bao nhiêu.</div>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <div class="kicker">06 · Bảo mật và audit</div>
+  <table>
+    <tr><th style="width:30%">Rủi ro trong threat model</th><th>Biện pháp</th><th style="width:20%">Kiểm chứng</th></tr>
+    <tr><td><b>Dò mật khẩu</b></td><td>Rate limit theo IP, khóa sau 5 lần sai, bcrypt cost 12</td><td><code>429</code> rồi <code>423</code></td></tr>
+    <tr><td><b>Lộ token</b></td><td>JWT 15 phút, trạng thái user đọc lại mỗi request</td><td>Khóa user: <code>401</code> ngay</td></tr>
+    <tr><td><b>Leo thang quyền</b></td><td>Guard theo vai trò; dữ liệu của người khác trả <code>404</code></td><td>Auditor, Customer: <code>403</code></td></tr>
+    <tr><td><b>Sửa sổ cái, audit log trong DB</b></td><td>User ứng dụng chỉ <code>SELECT</code>, <code>INSERT</code>; trigger chặn sửa, xóa; đối soát hằng ngày</td><td>Trigger báo lỗi <code>55000</code></td></tr>
+    <tr><td><b>Ghi dở dang</b></td><td>Một transaction cho nghiệp vụ, audit, sự kiện</td><td>Test chèn lỗi</td></tr>
+    <tr><td><b>Lạm dụng OTP, SMS</b></td><td>Băm mã, 60 giây mỗi số, giới hạn IP, hủy mã sau 5 lần sai</td><td>e2e</td></tr>
+    <tr><td><b>Nhân viên nạp tiền sai</b></td><td>Idempotency-Key, tối đa 1 tỷ mỗi lần, bắt buộc lý do, ghi audit</td><td>e2e</td></tr>
+  </table>
+  <div class="box tint"><p>Tài khoản bị đóng băng thì chuyển tiền trả <code>422</code>. Mọi thao tác thay đổi dữ liệu ghi audit log cùng transaction, kèm requestId để Auditor truy vết.</p></div>
+  <div class="notes">Threat model có 7 rủi ro, mỗi rủi ro có biện pháp và test. Demo 4 đi qua đủ 7 bước trong bảng này.</div>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <div class="kicker ai">07 · Phát hiện bất thường bằng AI</div>
+  <div class="flow" style="height:150px">
+    <div class="node">Chuyển tiền<small>không chờ chấm điểm</small></div>
+    <div class="arr">→</div>
+    <div class="node">Worker<small>9 đặc trưng tính bằng SQL</small></div>
+    <div class="arr">→</div>
+    <div style="flex:1.4;display:grid;gap:6px">
+      <div class="node">4 luật cố định<small>số tiền lớn, dồn dập, người nhận mới, rút gần hết</small></div>
+      <div class="node ai">Isolation Forest<small>timeout 300 ms, lỗi thì chỉ dùng luật</small></div>
+    </div>
+    <div class="arr">→</div>
+    <div class="node">Cảnh báo<small>Operator xác nhận hoặc bỏ qua</small></div>
+  </div>
+  <div class="grid g46" style="flex:1">
+    <div style="display:grid;gap:10px;align-content:start">
+      <div class="box ai"><h3>Dữ liệu giả lập có nhãn</h3><p>1.000 tài khoản, 60 ngày, <b>47.746</b> giao dịch; 7 loại bất thường. Tập kiểm tra chia theo thời gian: 11.139 giao dịch, 240 bất thường.</p></div>
+      <div class="grid g2" style="gap:10px">
+        <div class="stat ai"><div class="big">20 <small>ms</small></div><p>p95 dịch vụ chấm điểm</p></div>
+        <div class="stat ai"><div class="big">98 <small>MB</small></div><p>RAM của dịch vụ</p></div>
+      </div>
+    </div>
+    <div>
+      <img class="shot" src="img/operator-canh-bao.jpg" alt="Operator xử lý cảnh báo">
+      <p class="cap">Demo: 7 nạn nhân chuyển vào tài khoản trung gian, chỉ model gắn cờ, Operator khóa tài khoản đó</p>
+    </div>
+  </div>
+  <div class="notes">AI chỉ gắn cờ, không chặn giao dịch, người quyết định là Operator. Đây là giám sát sau giao dịch. Model chỉ thấy các con số đặc trưng, không thấy thông tin định danh. Dịch vụ Python chạy trong mạng nội bộ.</div>
+</section>
+
+<!-- 12 -->
+<section class="slide">
+  <div class="kicker ai">7.2 · Model bắt được gì mà luật bỏ sót</div>
+  <div class="grid g73" style="flex:1">
+    <div class="box" style="padding:12px 16px 6px">
+      <h3>Recall ở ba loại model giúp bắt thêm</h3>
+      <div class="ck" style="margin-bottom:2px"><span><i style="background:var(--c1)"></i>A · chỉ luật</span><span><i style="background:var(--c2)"></i>C · luật hoặc model</span></div>
+      <svg class="chart" id="ch-recall" viewBox="0 0 640 372"></svg>
+    </div>
+    <div style="display:grid;gap:10px;align-content:start">
+      <table>
+        <tr><th></th><th class="r">Recall</th><th class="r">Precision</th><th class="r">Báo sai /1.000</th></tr>
+        <tr><td><b>A</b> luật</td><td class="r">0,454</td><td class="r">0,233</td><td class="r">32,8</td></tr>
+        <tr><td><b>B</b> model</td><td class="r">0,475</td><td class="r">0,220</td><td class="r">37,1</td></tr>
+        <tr style="background:var(--violet-soft)"><td><b>C</b> kết hợp</td><td class="r"><b>0,558</b></td><td class="r">0,243</td><td class="r">38,4</td></tr>
+      </table>
+      <div class="box ai"><p><b>Tài khoản trung gian:</b> luật bắt 0/4, kết hợp bắt <b>4/4</b> tài khoản. Đổi lại thêm 5,6 cảnh báo sai mỗi 1.000 giao dịch.</p></div>
+      <p class="small">Chạy lại với 2 seed khác, C vẫn tăng recall 10 đến 24 điểm. Số liệu trên dữ liệu giả lập, không suy ra cho dữ liệu thật.</p>
+    </div>
+  </div>
+  <div class="notes">Biểu đồ chỉ giữ ba loại model giúp bắt thêm. Ba loại rút gần hết số dư, tăng đột biến, người nhận mới số lớn thì luật đã bắt đủ 100%, model không thêm gì. Giao dịch giờ lạ cả hai đều không bắt được, đây là giới hạn.</div>
+</section>
+
+<!-- 13 -->
+<section class="slide">
+  <div class="kicker">08 · Hiệu năng</div>
+  <div class="grid g73" style="flex:1">
+    <div class="box" style="padding:12px 16px 6px">
+      <h3>p95 theo mức tải, thang log</h3>
+      <div class="ck" style="margin-bottom:2px"><span><i class="ln" style="background:var(--c1)"></i>Chuyển tiền</span><span><i class="ln" style="background:var(--c2)"></i>Đọc</span><span><i class="dsh"></i>SLO chuyển tiền 300 ms</span></div>
+      <svg class="chart" id="ch-local" viewBox="0 0 660 250"></svg>
+      <svg class="chart" id="ch-cpu" viewBox="0 0 660 112"></svg>
+    </div>
+    <div style="display:grid;gap:10px;align-content:start">
+      <div class="stat"><div class="big">~210 <small>req/s</small></div><p>trần của một instance backend, khoảng 17 lần giờ cao điểm</p></div>
+      <div class="stat amb"><div class="big">94%</div><p>CPU Node khi chạm trần; tăng pool từ 10 lên 20 kết nối không giúp</p></div>
+      <div class="stat"><div class="big">30.061</div><p>lệnh chuyển completed qua các lượt, tổng số dư bằng 0</p></div>
+      <p class="small">k6 tải mở, 30% chuyển tiền, 70% đọc. Tài khoản nóng ở 5×: p95 53 ms, gần bằng chuyển ngẫu nhiên.</p>
+    </div>
+  </div>
+  <div class="notes">Mục tiêu SRS đạt ở cả 3 mức với khoảng dư lớn. Từ 250 request mỗi giây server không theo kịp, request xếp hàng nên latency lên hàng giây. Nghẽn ở CPU Node một luồng, nên mở rộng bằng cách chạy thêm instance sau Caddy vì API stateless.</div>
+</section>
+
+<!-- 14 -->
+<section class="slide">
+  <div class="kicker">8.2 · Load test trên EC2</div>
+  <div class="grid g2" style="flex:1">
+    <div class="box" style="padding:12px 16px 6px">
+      <h3>p95 phía server theo mức tải</h3>
+      <div class="ck" style="margin-bottom:2px"><span><i style="background:var(--c1)"></i>Chuyển tiền</span><span><i style="background:var(--c2)"></i>Đọc</span><span><i class="dsh"></i>SLO</span></div>
+      <svg class="chart" id="ch-ec2" viewBox="0 0 540 400"></svg>
+      <p class="small" style="margin-top:2px">Mỗi mức 2 phút: 35% xem tài khoản, 25% lịch sử, 10% tra cứu, 30% chuyển 1.000 đ. 0 lỗi ở cả 3 mức; sau test tổng số dư bằng 0.</p>
+    </div>
+    <div style="display:grid;gap:10px;align-content:start">
+      <img class="shot" src="img/grafana-5x.jpg" alt="Grafana ở mức 5x">
+      <p class="cap">Grafana ở mức 5×: các ô SLO đều xanh</p>
+      <div class="grid g3" style="gap:8px">
+        <div class="stat"><div class="big" style="font-size:28px">27%</div><p>CPU ở 1×</p></div>
+        <div class="stat"><div class="big" style="font-size:28px">80%</div><p>CPU ở 5×</p></div>
+        <div class="stat amb"><div class="big" style="font-size:28px">100%</div><p>CPU ở 10×, 278 lượt bị bỏ</p></div>
+      </div>
+      <div class="box tint"><p>Đo từ Việt Nam, độ trễ phía client cộng thêm khoảng 150 ms đường mạng (p95 ở 5× là 314 ms), nên SLO tính ở phía server theo Grafana.</p></div>
+    </div>
+  </div>
+  <div class="notes">EC2 t3.small chỉ có 2 vCPU nên trần thấp hơn máy dev. Mục tiêu của đề là 5×, đạt với khoảng dư hơn 2 lần. Ở 10× không có lỗi nhưng latency vượt SLO, đúng dự đoán. Độ trễ đo từ Việt Nam cộng thêm khoảng 150 ms đường mạng nên SLO tính phía server.</div>
+</section>
+
+<!-- 15 -->
+<section class="slide">
+  <div class="kicker">8.3 · Lỗi, khôi phục và SLO</div>
+  <div class="grid g2" style="flex:1">
+    <div style="display:grid;gap:10px;align-content:start">
+      <h3 style="margin:0">Diễn tập trên EC2 và máy dev</h3>
+      <table>
+        <tr><th>Tình huống</th><th class="r">Container lên</th><th class="r">Health ok</th></tr>
+        <tr><td>Kill backend trên EC2</td><td class="r">0,8 đến 1,2 s</td><td class="r">2,4 đến 3,8 s</td></tr>
+        <tr><td>Kill backend trên máy dev</td><td class="r">1,2 s</td><td class="r">4,6 s</td></tr>
+        <tr><td>Kill worker khi đang có việc</td><td class="r" colspan="2">tồn đọng xử lý hết sau khoảng 10 s</td></tr>
+        <tr><td>Khôi phục DB từ backup</td><td class="r" colspan="2">11 s, tổng số dư bằng 0</td></tr>
+      </table>
+      <p class="small">Trong lúc backend khởi động lại có vài giây <code>502</code>; không lệnh nào ghi dở.</p>
+      <div class="box hl"><h3>Diễn tập bằng script</h3><ul>
+        <li><code>chaos.sh</code> gửi SIGKILL vào tiến trình chính, giống crash hay hết RAM; Docker tự bật lại</li>
+        <li><code>restore.sh</code> dừng backend, worker rồi <code>pg_restore</code> trong một transaction: lỗi thì giữ dữ liệu cũ</li>
+        <li>Sau mỗi lần: kiểm tra tổng số dư và chạy đối soát</li></ul></div>
+    </div>
+    <div style="display:grid;gap:10px;align-content:start">
+      <div class="grid g2" style="gap:10px">
+        <div class="stat"><div class="big">1 <small>giờ</small></div><p>RPO: pg_dump lên S3 mỗi giờ, giữ 7 ngày</p></div>
+        <div class="stat"><div class="big">30 <small>phút</small></div><p>RTO: dựng lại máy và khôi phục theo runbook</p></div>
+      </div>
+      <table>
+        <tr><th>SLO, phía server</th><th class="r">Mục tiêu</th></tr>
+        <tr><td>Chuyển tiền p95</td><td class="r">&lt; 300 ms</td></tr>
+        <tr><td>Đọc p95</td><td class="r">&lt; 200 ms</td></tr>
+        <tr><td>Tỷ lệ lỗi 5xx</td><td class="r">&lt; 1%</td></tr>
+        <tr><td>Khả dụng</td><td class="r">99,5%, ngân sách lỗi khoảng 3,6 giờ/tháng</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="notes">Docker tự khởi động lại container. Dữ liệu an toàn nhờ transaction: kill giữa chừng thì DB rollback, outbox giữ sự kiện cho worker xử lý tiếp. Backup đã thử khôi phục thật, không chỉ chạy lệnh dump.</div>
+</section>
+
+<!-- 16 -->
+<section class="slide cover">
+  <h1 style="font-size:52px">Cảm ơn thầy và các bạn</h1>
+  <p style="font-size:20px">Nhóm mong nhận góp ý</p>
+</section>
+
+</div></div>
+<div id="tip"></div>
+<script>
+(function(){
+  var slides=[].slice.call(document.querySelectorAll('.slide'));
+  var i=0, deck=document.getElementById('deck');
+  slides.forEach(function(sl,k){
+    var pg=document.createElement('span'); pg.className='pg'; pg.textContent=(k+1)+' / '+slides.length; sl.appendChild(pg);
+    if(!sl.querySelector('.notes')){var n=document.createElement('div');n.className='notes';n.textContent='Slide này chưa có ghi chú.';sl.appendChild(n);}
+  });
+  function fit(){var s=Math.min(window.innerWidth/1280,window.innerHeight/720);deck.style.transform='scale('+s+')';}
+  function go(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach(function(s,k){s.classList.toggle('on',k===i);});
+    try{history.replaceState(null,'','#s'+(i+1));}catch(e){}
+  }
+  document.addEventListener('keydown',function(e){
+    var k=e.key;
+    if(e.code==='KeyN'){k='n';} else if(e.code==='KeyF'){k='f';}
+    if(k==='ArrowRight'||k==='PageDown'||k===' '){e.preventDefault();go(i+1);}
+    else if(k==='ArrowLeft'||k==='PageUp'){e.preventDefault();go(i-1);}
+    else if(k==='Home'){go(0);} else if(k==='End'){go(slides.length-1);}
+    else if(k==='f'){if(document.fullscreenElement){document.exitFullscreen();}else if(document.documentElement.requestFullscreen){document.documentElement.requestFullscreen().catch(function(){});}}
+    else if(k==='n'){document.body.classList.toggle('show-notes');}
+  });
+  document.getElementById('stage').addEventListener('click',function(e){ if(e.target.closest('.chart')) return; if(e.clientX>window.innerWidth/2) go(i+1); else go(i-1); });
+  window.addEventListener('resize',fit);
+  var m=/#s(\d+)/.exec(location.hash||''); fit(); go(m?parseInt(m[1],10)-1:0);
+})();
+
+/* ===== Biểu đồ ===== */
+(function(){
+  var NS='http://www.w3.org/2000/svg', C1='#00897b', C2='#6a45c2', C3='#b7791f';
+  var tip=document.getElementById('tip');
+  function el(tag,a,p){var e=document.createElementNS(NS,tag);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+  function tx(p,x,y,s,a){var t=el('text',Object.assign({x:x,y:y},a||{}),p);t.textContent=s;return t;}
+  function vn(v,d){return v.toLocaleString('vi-VN',{minimumFractionDigits:d||0,maximumFractionDigits:d||0});}
+  function hover(node,html){
+    node.addEventListener('mousemove',function(e){tip.innerHTML=html;tip.style.opacity=1;tip.style.left=(e.clientX+14)+'px';tip.style.top=(e.clientY+14)+'px';});
+    node.addEventListener('mouseleave',function(){tip.style.opacity=0;});
+  }
+  /* thanh ngang, đầu dữ liệu bo 4px, gốc vuông */
+  function hbar(p,x,y,w,h,fill){ if(w<=0) return null; var r=Math.min(4,w);
+    return el('path',{d:'M'+x+','+y+'h'+(w-r)+'a'+r+','+r+' 0 0 1 '+r+','+r+'v'+(h-2*r)+'a'+r+','+r+' 0 0 1 -'+r+','+r+'h-'+(w-r)+'z',fill:fill},p);}
+  /* cột đứng */
+  function vbar(p,x,yb,w,h,fill){ if(h<=0) return null; var r=Math.min(4,h);
+    return el('path',{d:'M'+x+','+yb+'v-'+(h-r)+'a'+r+','+r+' 0 0 1 '+r+',-'+r+'h'+(w-2*r)+'a'+r+','+r+' 0 0 1 '+r+','+r+'v'+(h-r)+'z',fill:fill},p);}
+
+  /* 1. 1.000 lệnh đồng thời, 5 lần: cột chồng ngang */
+  (function(){
+    var s=document.getElementById('ch-conc'); if(!s) return;
+    var L=70,R=600,W=R-L, top=8, rowH=34, bh=20;
+    for(var g=0;g<=1000;g+=250){var gx=L+W*g/1000; el('line',{x1:gx,x2:gx,y1:top-2,y2:top+5*rowH,class:'gl'},s); tx(s,gx,top+5*rowH+16,vn(g),{'text-anchor':'middle'});}
+    for(var r=0;r<5;r++){
+      var y=top+r*rowH+(rowH-bh)/2;
+      tx(s,L-10,y+bh/2+4,'Lần '+(r+1),{'text-anchor':'end'});
+      var w1=W*856/1000, w2=W*144/1000;
+      var a=el('rect',{x:L,y:y,width:w1-1,height:bh,fill:C1},s);
+      var b=hbar(s,L+w1+1,y,w2-1,bh,C3);
+      var h='<b>Lần '+(r+1)+'</b><br>856 completed · 144 failed<br>0 deadlock · tổng số dư 0 đ';
+      hover(a,h); hover(b,h);
+      if(r===0){tx(s,L+w1/2,y+bh/2+4,'856',{'text-anchor':'middle',fill:'#fff',style:'fill:#fff;font-weight:700'}); tx(s,L+w1+w2/2,y+bh/2+4,'144',{'text-anchor':'middle',style:'fill:#fff;font-weight:700'});}
+    }
+  })();
+
+  /* 2. Recall theo loại: thanh ngang nhóm A, C */
+  (function(){
+    var s=document.getElementById('ch-recall'); if(!s) return;
+    var d=[['Chuyển dồn dập',.51,.59],['Tài khoản trung gian',0,.31],['Lệch nhẹ nhiều chỉ số',0,.28]];
+    var L=172,R=590,W=R-L, top=6, rowH=112, bh=30;
+    [0,.25,.5,.75,1].forEach(function(g){var gx=L+W*g; el('line',{x1:gx,x2:gx,y1:top,y2:top+d.length*rowH,class:'gl'},s); tx(s,gx,top+d.length*rowH+16,vn(g*100)+'%',{'text-anchor':'middle'});});
+    d.forEach(function(r,k){
+      var y0=top+k*rowH+(rowH-2*bh-2)/2;
+      tx(s,L-10,y0+bh+5,r[0],{'text-anchor':'end',class:'t-ink'});
+      [[r[1],C1,'A · chỉ luật'],[r[2],C2,'C · luật hoặc model']].forEach(function(v,j){
+        var y=y0+j*(bh+2), w=W*v[0];
+        var b=hbar(s,L,y,w,bh,v[1]);
+        var lab=vn(v[0]*100)+'%';
+        tx(s,L+w+6,y+bh/2+5,lab,{class:'t-val'});
+        var hit=el('rect',{x:L,y:y,width:W,height:bh,class:'hit'},s);
+        hover(hit,'<b>'+r[0]+'</b><br>'+v[2]+': recall '+lab);
+      });
+    });
+    el('line',{x1:L,x2:L,y1:top,y2:top+d.length*rowH,class:'axis'},s);
+  })();
+
+
+  /* 4. Load test máy dev: thang log + CPU Node */
+  (function(){
+    var s=document.getElementById('ch-local'); if(!s) return;
+    var cats=['1× · 12/s','5× · 60/s','10× · 120/s','200/s','250/s','300/s'];
+    var got=[12,60,120,200,216,199];
+    var tr=[32,49,44,207,4970,11728], rd=[14,23,21,135,6988,16880], cpu=[5,28,51,80,94,94];
+    var L=64,R=640,T=12,B=228, n=cats.length, step=(R-L)/n;
+    function X(k){return L+step*(k+.5);} function Y(v){return B-(B-T)*(Math.log10(v)-1)/(Math.log10(30000)-1);}
+    [[10,'10 ms'],[100,'100 ms'],[1000,'1 s'],[10000,'10 s']].forEach(function(g){el('line',{x1:L,x2:R,y1:Y(g[0]),y2:Y(g[0]),class:'gl'},s); tx(s,L-8,Y(g[0])+4,g[1],{'text-anchor':'end'});});
+    /* vùng vượt trần */
+    el('rect',{x:L+step*4,y:T,width:step*2,height:B-T,fill:'#a5372f',opacity:.06},s);
+    tx(s,L+step*5,B-10,'Vượt trần, request xếp hàng',{'text-anchor':'middle',style:'fill:#a5372f;font-weight:600'});
+    el('line',{x1:L,x2:R,y1:Y(300),y2:Y(300),class:'ref'},s);
+    tx(s,L+6,Y(300)-6,'SLO 300 ms',{class:'t-ink'});
+    [[tr,C1,'Chuyển tiền'],[rd,C2,'Đọc']].forEach(function(sr){
+      el('polyline',{points:sr[0].map(function(v,k){return X(k)+','+Y(v);}).join(' '),fill:'none',stroke:sr[1],'stroke-width':2,'stroke-linejoin':'round'},s);
+      sr[0].forEach(function(v,k){var c=el('circle',{cx:X(k),cy:Y(v),r:4.5,fill:sr[1],stroke:'#fff','stroke-width':2,class:'mk'},s);
+        hover(c,'<b>'+cats[k]+'</b> · đạt '+got[k]+' req/s<br>'+sr[2]+' p95: '+(v>=1000?vn(v/1000,1)+' s':vn(v)+' ms'));});
+    });
+    tx(s,X(1),Y(49)-10,'49 ms',{'text-anchor':'middle',class:'t-val'});
+    tx(s,X(3)+10,Y(207)+20,'207 ms',{class:'t-val'});
+    tx(s,X(5),Y(16880)-10,'16,9 s',{'text-anchor':'middle',class:'t-val'});
+    el('line',{x1:L,x2:R,y1:B,y2:B,class:'axis'},s);
+
+    var c=document.getElementById('ch-cpu'), cT=16, cB=80;
+    tx(c,L-8,cT+2,'CPU Node',{'text-anchor':'end'});
+    el('line',{x1:L,x2:R,y1:cB-(cB-cT),y2:cB-(cB-cT),class:'gl'},c); tx(c,L-8,cT+16,'100%',{'text-anchor':'end'});
+    cpu.forEach(function(v,k){var h=(cB-cT)*v/100, bw=22;
+      var b=vbar(c,X(k)-bw/2,cB,bw,h,v>=90?C3:'#8fa39e');
+      tx(c,X(k),cB-h-5,v+'%',{'text-anchor':'middle',class:'t-val'});
+      tx(c,X(k),cB+16,cats[k],{'text-anchor':'middle',class:'t-ink'});
+      if(k>=4) tx(c,X(k),cB+30,'đạt '+got[k]+'/s',{'text-anchor':'middle'});
+      var hit=el('rect',{x:X(k)-step/2,y:cT-10,width:step,height:cB-cT+10,class:'hit'},c);
+      hover(hit,'<b>'+cats[k]+'</b><br>CPU Node '+v+'% một lõi');});
+    el('line',{x1:L,x2:R,y1:cB,y2:cB,class:'axis'},c);
+  })();
+
+  /* 5. EC2: cột nhóm, hai đường SLO */
+  (function(){
+    var s=document.getElementById('ch-ec2'); if(!s) return;
+    var cats=['1× · 12 req/s','5× · 60 req/s','10× · 120 req/s'], tr=[30.7,141,679], rd=[17.2,44.4,516];
+    var L=56,R=520,T=30,B=362, max=700, n=3, step=(R-L)/n, bw=24;
+    function Y(v){return B-(B-T)*v/max;}
+    [0,100,200,300,400,500,600,700].forEach(function(g){el('line',{x1:L,x2:R,y1:Y(g),y2:Y(g),class:'gl'},s); tx(s,L-8,Y(g)+4,g,{'text-anchor':'end'});});
+    tx(s,L-8,12,'ms',{'text-anchor':'end',class:'t-ink'});
+    cats.forEach(function(c,k){
+      var cx=L+step*(k+.5);
+      [[tr[k],C1,'Chuyển tiền',-bw-1],[rd[k],C2,'Đọc',1]].forEach(function(v){
+        var h=B-Y(v[0]); vbar(s,cx+v[3],B,bw,h,v[1]);
+        tx(s,cx+v[3]+bw/2,Y(v[0])-6,vn(v[0]),{'text-anchor':'middle',class:'t-val'});
+        var hit=el('rect',{x:cx+v[3],y:T,width:bw,height:B-T,class:'hit'},s);
+        hover(hit,'<b>'+c+'</b><br>'+v[2]+' p95 phía server: '+vn(v[0],1)+' ms');
+      });
+      tx(s,cx,B+18,c,{'text-anchor':'middle',class:'t-ink'});
+    });
+    el('line',{x1:L,x2:R,y1:Y(300),y2:Y(300),class:'ref'},s); tx(s,L+6,Y(300)-6,'SLO chuyển tiền 300',{class:'t-ink'});
+    el('line',{x1:L,x2:R,y1:Y(200),y2:Y(200),class:'ref'},s); tx(s,L+6,Y(200)-6,'SLO đọc 200',{class:'t-ink'});
+    el('line',{x1:L,x2:R,y1:B,y2:B,class:'axis'},s);
+  })();
+
+})();
+</script>
+</body>
+</html>
