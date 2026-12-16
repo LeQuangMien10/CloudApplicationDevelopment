@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nhóm 8 báo cáo cuối kỳ</title>
+<title>Nhóm 8 báo cáo cuối kỳ (Sửa đổi)</title>
 <meta name="claude:search" content="Bộ slide báo cáo cuối kỳ cho đồ án mô phỏng ngân hàng số trên cloud. Người xem lật từng slide bằng phím mũi tên hoặc bấm chuột, rê chuột vào biểu đồ để xem số liệu. Nền trắng, tiêu đề xanh teal, có sơ đồ kiến trúc, luồng chuyển tiền, biểu đồ load test, và đánh giá AI. Còn gọi là deck thuyết trình, presentation.">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -127,6 +127,22 @@ body.show-notes .slide.on .notes{display:block}
 .te.amb{border-color:var(--amber);background:var(--amber-soft)} .te.amb b{color:var(--amber)}
 .te.fail{border-style:dashed}
 .te ul{padding-left:16px;margin-top:3px} .te li{font-size:12.5px;line-height:1.35;margin:1px 0}
+/* thẻ tình huống lỗi có dòng bằng chứng ở đáy */
+.case{display:flex;flex-direction:column;padding:11px 14px}
+.case h3{display:flex;align-items:center;font-size:16.5px;margin-bottom:5px}
+.case p{font-size:14px;line-height:1.4}
+.case .ev{margin-top:auto;padding-top:7px;border-top:1px dashed var(--line);font-size:12.5px;line-height:1.45;color:var(--ink-2)}
+.case .ev code{font-size:11px}
+.case ul.tight{padding-left:17px} .case ul.tight li{font-size:13.5px;line-height:1.4;margin:2px 0}
+.txf.lg .tn{font-size:14px} .txf.lg .tn b{font-size:15.5px} .txf.lg .te{font-size:13.5px}
+.jobs .case h3{font-size:18px} .jobs .case ul.tight li{font-size:14.5px;margin:4px 0}
+table.tsm th{font-size:11.5px;padding:5px 7px} table.tsm td{font-size:13.5px;padding:6px 7px;line-height:1.35}
+table.tsm code{white-space:normal;font-size:11.5px}
+.ai-tables table.tsm td{font-size:14.5px;padding:8px 7px} .ai-tables table.tsm code{font-size:12px}
+.tn.ai{border-color:var(--violet)} .tn.ai .badge{background:var(--violet)}
+.split{display:flex;border-radius:8px;overflow:hidden;height:30px}
+.split div{display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden}
+h3.lane{font-size:15px;margin:0 0 -6px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
 /* hộp kết quả */
 .res{display:flex;gap:8px;align-items:center;font-size:15px;font-weight:600}
 /* biểu đồ */
@@ -374,45 +390,91 @@ body.show-notes .slide.on .notes{display:block}
 
 <!-- 8 -->
 <section class="slide">
-  <div class="kicker">4.2 · Ba tình huống lỗi</div>
-  <div class="grid g3">
-    <div class="box"><h3>Trừ xong, cộng lỗi</h3><p>Cùng một transaction nên rollback cả hai phía. Test e2e chèn lỗi ở từng bước của luồng.</p></div>
-    <div class="box"><h3>Timeout rồi gửi lại</h3><p>Idempotency-Key trả lại đúng kết quả, kể cả kết quả lỗi. Hai request cùng key tới đồng thời chỉ tạo một giao dịch.</p></div>
-    <div class="box"><h3>Service chết giữa chừng</h3><p>DB tự rollback transaction dở. Worker quét giao dịch treo quá 15 phút: chưa có sổ cái thì <code>failed</code>, có rồi thì báo kiểm tra tay.</p></div>
+  <div class="kicker">4.2 · Gặp lỗi, dữ liệu vẫn đúng</div>
+  <p class="lead" style="margin-top:-8px">4 tình huống lỗi đề yêu cầu, mỗi tình huống có test chứng minh</p>
+  <div class="grid g4">
+    <div class="box case"><h3><span class="badge">1</span>Trừ xong, cộng lỗi</h3><p>Trừ và cộng nằm chung một DB transaction: lỗi ở bước nào cũng rollback cả hai phía.</p>
+      <div class="ev">Bằng chứng: <code>rollback.e2e-spec.ts</code>, 8 test chèn lỗi ở từng bước</div></div>
+    <div class="box case"><h3><span class="badge">2</span>Timeout rồi gửi lại</h3><p>Idempotency-Key trả lại đúng kết quả cũ, kể cả lỗi <code>422</code>. Hai request cùng key tới đồng thời chỉ tạo một giao dịch.</p>
+      <div class="ev">Bằng chứng: <code>transfer.e2e-spec.ts</code>, test 2, 11, 22, 23</div></div>
+    <div class="box case"><h3><span class="badge">3</span>Service chết giữa chừng</h3><p>Chưa commit thì PostgreSQL tự rollback. Worker quét giao dịch treo quá 15 phút: chưa có sổ cái thì <code>failed</code>, có rồi thì báo kiểm tra tay.</p>
+      <div class="ev">Bằng chứng: <code>stuck-transactions.e2e-spec.ts</code>, kill backend trên EC2 (slide 18)</div></div>
+    <div class="box case hl"><h3><span class="badge">4</span>Hai lệnh cùng lúc</h3><p>Khóa hai tài khoản bằng <code>SELECT ... FOR UPDATE</code> theo thứ tự số tài khoản: không deadlock, không mất cập nhật.</p>
+      <div class="ev">Bằng chứng: <code>deadlock.e2e-spec.ts</code> và bài 1.000 lệnh bên dưới</div></div>
   </div>
-  <div class="grid g73" style="flex:1">
-    <div class="box" style="padding:12px 16px 6px">
-      <h3>1.000 lệnh bắn cùng lúc, chạy lại 5 lần</h3>
+  <div class="grid g4" style="margin:-14px 0 -16px"><div class="arr" style="grid-column:4;font-size:24px;line-height:1">↓</div></div>
+  <div class="grid g73" style="border:2px solid var(--teal);border-radius:12px;padding:10px 12px">
+    <div style="padding:2px 4px 0">
+      <h3>Bằng chứng cho tình huống 4: 1.000 lệnh bắn cùng lúc, chạy lại 5 lần</h3>
       <div class="ck" style="margin-bottom:4px"><span><i style="background:var(--c1)"></i>Completed</span><span><i style="background:var(--c3)"></i>Failed, đúng số tính trước</span></div>
       <svg class="chart" id="ch-conc" viewBox="0 0 620 196"></svg>
     </div>
-    <div class="grid" style="gap:10px">
-      <div class="stat"><div class="big">0</div><p>deadlock trong 5.000 lệnh, có 294 lệnh dồn vào một tài khoản nóng</p></div>
-      <div class="stat"><div class="big">0 <small>đ</small></div><p>tổng số dư toàn hệ thống sau mỗi lần; đối soát OK</p></div>
-      <div class="stat"><div class="big">79 đến 105</div><p>lệnh mỗi giây; độ trễ là thời gian xếp hàng, nghẽn ở CPU Node một luồng</p></div>
+    <div class="grid" style="gap:8px">
+      <div class="stat" style="padding:9px 14px"><div class="big" style="font-size:32px">0</div><p>deadlock trong 5.000 lệnh, có 294 lệnh dồn vào một tài khoản nóng</p></div>
+      <div class="stat" style="padding:9px 14px"><div class="big" style="font-size:32px">0 <small>đ</small></div><p>tổng số dư toàn hệ thống sau mỗi lần; đối soát OK</p></div>
+      <div class="stat" style="padding:9px 14px"><div class="big" style="font-size:32px">79 đến 105</div><p>lệnh mỗi giây; độ trễ là thời gian xếp hàng, nghẽn ở CPU Node một luồng</p></div>
     </div>
   </div>
-  <div class="notes">Bộ 1.000 lệnh gồm 546 chuyển chéo, 294 dồn vào một tài khoản, 160 lệnh cố tình thiếu số dư. Kết quả đúng bằng con số tính trước và giống hệt nhau qua 5 lần: 856 completed, 144 failed.</div>
+  <div class="notes">Đề yêu cầu 4 tình huống lỗi, bảng truy vết ở SRS mục 2. Ba tình huống đầu chứng minh bằng test e2e chèn lỗi. Tình huống 4 chứng minh thêm bằng tải thật: bộ 1.000 lệnh gồm 546 chuyển chéo, 294 dồn vào một tài khoản, 160 lệnh cố tình thiếu số dư. Kết quả đúng bằng con số tính trước và giống hệt nhau qua 5 lần: 856 completed, 144 failed.</div>
 </section>
 
 <!-- 9 -->
 <section class="slide">
-  <div class="kicker">05 · Outbox, worker và đối soát</div>
-  <div class="grid g46" style="flex:1">
-    <div class="steps">
-      <div class="step"><span class="n">1</span><div><b>Outbox</b><p>Sự kiện ghi cùng transaction chuyển tiền, ứng dụng chết cũng không mất</p></div></div>
-      <div class="step"><span class="n">2</span><div><b>Worker lấy sự kiện</b><p><code>FOR UPDATE SKIP LOCKED</code>, mỗi sự kiện một transaction; thử lại sau 5, 10, 20 giây, lần thứ 5 thì <code>failed</code></p></div></div>
-      <div class="step"><span class="n">3</span><div><b>Chống xử lý trùng</b><p>Cờ gian lận duy nhất theo cặp giao dịch, luật</p></div></div>
-      <div class="step"><span class="n">4</span><div><b>Đối soát hằng ngày</b><p>Snapshot REPEATABLE READ, không khóa bảng; 3 kiểm tra: số dư từng tài khoản so với sổ cái, tổng số dư bằng 0, sổ cái từng giao dịch; báo cáo chỉ thêm dòng</p></div></div>
-      <div class="step"><span class="n">5</span><div><b>Quét giao dịch treo</b><p>Mỗi 5 phút</p></div></div>
+  <div class="kicker">05 · Worker vòng 1: xử lý sự kiện outbox</div>
+  <p class="lead" style="margin-top:-8px">Worker là process riêng, cùng codebase với backend, không mở HTTP. Chạy hai vòng lặp độc lập; vòng 1 hỏi DB mỗi 2 giây.</p>
+  <div class="txf lg" style="grid-template-columns:140px 18px 150px 18px 170px 18px 230px 18px 205px 18px 140px;grid-template-rows:26px auto 28px auto;margin-top:6px">
+    <div class="zone" style="grid-column:5/10">Worker &nbsp;·&nbsp; mỗi sự kiện một transaction</div>
+    <div class="tn pre" style="grid-column:1;grid-row:2"><b>Chuyển tiền</b>Ghi sự kiện <code>TRANSFER_COMPLETED</code> trong cùng transaction chuyển tiền (slide 7, bước 5)</div>
+    <div class="arr" style="grid-column:2;grid-row:2">→</div>
+    <div class="tn" style="grid-column:3;grid-row:2;background:var(--teal-soft)"><b><code style="font-size:13px">outbox_events</code></b>Sự kiện chờ ở <code>pending</code>. Worker chết hay chậm thì sự kiện vẫn nằm đây, không mất</div>
+    <div class="arr" style="grid-column:4;grid-row:2">→</div>
+    <div class="tn" style="grid-column:5;grid-row:2"><b><span class="badge">1</span>Lấy sự kiện</b>Sự kiện <code>pending</code> đã đến hạn, <code>FOR UPDATE SKIP LOCKED</code>: nhiều worker chạy song song không lấy trùng</div>
+    <div class="arr" style="grid-column:6;grid-row:2">→</div>
+    <div class="tn" style="grid-column:7;grid-row:2"><b><span class="badge">2</span>Chấm bất thường</b>FraudHandler: tính đặc trưng bằng SQL, chấm 4 luật, gọi dịch vụ chấm điểm. Dịch vụ lỗi hay quá 300 ms thì chỉ dùng luật</div>
+    <div class="arr" style="grid-column:8;grid-row:2">→</div>
+    <div class="tn" style="grid-column:9;grid-row:2"><b><span class="badge">3</span>Ghi kết quả</b><code>fraud_flags</code>: mỗi luật trúng 1 dòng, <code>ON CONFLICT DO NOTHING</code> nên xử lý lại không trùng. Sự kiện thành <code>done</code>, cùng commit</div>
+    <div class="arr" style="grid-column:10;grid-row:2">→</div>
+    <div class="tn end" style="grid-column:11;grid-row:2"><b>Operator</b>Xem cảnh báo, xác nhận hoặc bỏ qua (slide 12)</div>
+
+    <div class="dn" style="grid-column:7;grid-row:3">↓ handler lỗi</div>
+    <div class="te" style="grid-column:7/10;grid-row:4">Rollback cả phần handler đã ghi. Transaction riêng tăng số lần thử, hẹn lại sau 5, 10, 20, 40 giây; lỗi lần thứ 5 thì <b>failed</b>, giữ <code>last_error</code> để kiểm tra</div>
+  </div>
+
+  <div class="grid g3" style="margin-top:auto">
+    <div class="box case hl"><h3>Không mất, không thừa</h3><p>Sự kiện ghi cùng transaction chuyển tiền: chuyển tiền commit thì chắc chắn có sự kiện, rollback thì không có.</p>
+      <div class="ev">Bằng chứng: <code>rollback.e2e-spec.ts</code> test 6, lỗi ghi outbox thì hủy cả lệnh chuyển</div></div>
+    <div class="box case"><h3>Chuyển tiền không phải chờ</h3><p>Request chỉ thêm một dòng outbox. Chấm điểm chậm hay worker chết không làm chậm, không làm hỏng lệnh chuyển; sự kiện chờ đến khi worker chạy lại.</p>
+      <div class="ev">Bằng chứng: kill worker trên máy dev, tồn đọng xử lý hết sau khoảng 10 giây</div></div>
+    <div class="box case"><h3>Xử lý lại an toàn</h3><p>Worker chết giữa chừng thì transaction rollback, sự kiện vẫn <code>pending</code>. Lần sau ghi cờ bằng <code>ON CONFLICT DO NOTHING</code> theo cặp giao dịch, luật nên không trùng.</p>
+      <div class="ev">Bằng chứng: <code>outbox-worker.e2e-spec.ts</code> test 4, 7; <code>fraud-handler.e2e-spec.ts</code> test 3</div></div>
+  </div>
+  <div class="notes">Worker tách mọi việc nặng hoặc có thể lỗi ra khỏi request chuyển tiền. Chuyển tiền chỉ ghi một dòng outbox trong cùng transaction; worker lấy ra, tính đặc trưng, chấm luật và model rồi ghi cảnh báo cho Operator. Chấm điểm chậm hay worker chết không làm hỏng lệnh chuyển, sự kiện chờ đến khi worker chạy lại. Nhiều worker chạy song song vẫn an toàn nhờ SKIP LOCKED và ràng buộc unique của cảnh báo. Chi tiết luật và model ở phần 07.</div>
+</section>
+
+<!-- 9b -->
+<section class="slide">
+  <div class="kicker">5.2 · Worker vòng 2: job định kỳ</div>
+  <p class="lead" style="margin-top:-8px">Chạy song song với vòng 1, không liên quan đến outbox. Mỗi job chạy xong mới hẹn lần sau.</p>
+  <div class="grid jobs" style="grid-template-columns:1fr 1.75fr;gap:16px;flex:1">
+    <div class="grid" style="gap:12px">
+    <div class="box case"><h3>Đối soát hằng ngày</h3><ul class="tight">
+      <li>Giờ cố định; worker tắt qua giờ thì chạy bù khi bật lại. Admin chạy tay được qua API</li>
+      <li>Snapshot <code>REPEATABLE READ</code>, không khóa bảng; khóa advisory để không chạy chồng</li>
+      <li>3 kiểm tra: số dư từng tài khoản so với sổ cái, tổng số dư bằng 0, sổ cái từng giao dịch</li>
+      <li>Báo cáo chỉ thêm dòng, không sửa được</li></ul></div>
+    <div class="box case"><h3>Quét giao dịch treo, mỗi 5 phút</h3><ul class="tight">
+      <li>Giao dịch <code>processing</code> quá 15 phút, lấy bằng <code>SKIP LOCKED</code></li>
+      <li>Chưa có sổ cái: chuyển <code>failed</code>, Idempotency-Key trả <code>422</code>, ghi audit</li>
+      <li>Đã có sổ cái: không tự sửa, báo kiểm tra tay</li>
+      <li>Lớp phòng thủ: chuyển tiền ghi thẳng <code>completed</code> nên bình thường không có giao dịch treo</li></ul></div>
     </div>
-    <div style="display:grid;gap:8px;align-content:start">
+    <div>
       <img class="shot" src="img/doi-soat-lech.jpg" alt="Báo cáo đối soát phát hiện lệch">
-      <p class="cap">Demo: sửa thẳng số dư một tài khoản trong DB, đối soát báo đúng tài khoản lệch 1.000.000 đ</p>
-      <div class="box tint"><p>Khi tải 10× trên EC2, outbox dồn tới <b>2.609</b> sự kiện và worker xử lý hết trong khoảng <b>75 giây</b> sau khi tải dừng. Lệnh chuyển tiền không bị ảnh hưởng.</p></div>
+      <p class="cap" style="font-size:14px">Demo: sửa thẳng số dư một tài khoản trong DB, đối soát báo đúng tài khoản lệch 1.000.000 đ</p>
+      <div class="box tint" style="margin-top:10px"><p style="font-size:14.5px">Sửa hai tài khoản bù trừ nhau (+1 đ, −1 đ) thì tổng số dư vẫn bằng 0, kiểm tra tổng không thấy. Đối soát so từng tài khoản với sổ cái kép nên vẫn chỉ ra đúng 2 tài khoản lệch.</p></div>
     </div>
   </div>
-  <div class="notes">Outbox tách chuyển tiền khỏi việc phụ: chấm điểm hay lỗi worker không làm hỏng lệnh chuyển. Đối soát là lưới an toàn cuối cùng: nếu ai đó sửa số dư ngoài luồng, sổ cái kép cho biết ngay tài khoản nào lệch bao nhiêu.</div>
+  <div class="notes">Đối soát là lưới an toàn cuối cùng: nếu ai đó sửa số dư ngoài luồng, sổ cái kép cho biết ngay tài khoản nào lệch bao nhiêu. Báo cáo đối soát chỉ thêm dòng nên là bằng chứng không sửa được. Quét giao dịch treo là lớp phòng thủ thêm cho tình huống service chết giữa chừng; job chỉ tự hủy khi chắc chắn chưa có tiền đi.</div>
 </section>
 
 <!-- 10 -->
@@ -434,56 +496,132 @@ body.show-notes .slide.on .notes{display:block}
 
 <!-- 11 -->
 <section class="slide">
-  <div class="kicker ai">07 · Phát hiện bất thường bằng AI</div>
-  <div class="flow" style="height:150px">
-    <div class="node">Chuyển tiền<small>không chờ chấm điểm</small></div>
+  <div class="kicker ai">07 · Chấm một giao dịch: đặc trưng, luật, model</div>
+  <div class="flow" style="height:128px">
+    <div class="node" style="flex:.9">Sự kiện chuyển tiền<small>worker lấy từ outbox (slide 9)</small></div>
     <div class="arr">→</div>
-    <div class="node">Worker<small>9 đặc trưng tính bằng SQL</small></div>
+    <div class="node">Một câu SQL<small>tính 12 đặc trưng, chỉ dùng dữ liệu trước giao dịch</small></div>
     <div class="arr">→</div>
-    <div style="flex:1.4;display:grid;gap:6px">
-      <div class="node">4 luật cố định<small>số tiền lớn, dồn dập, người nhận mới, rút gần hết</small></div>
-      <div class="node ai">Isolation Forest<small>timeout 300 ms, lỗi thì chỉ dùng luật</small></div>
+    <div style="flex:1.3;display:grid;gap:6px">
+      <div class="node" style="padding:5px 10px">4 luật cố định<small>chạy ngay trong worker</small></div>
+      <div class="node ai" style="padding:5px 10px">Dịch vụ chấm điểm<small>quá 300 ms, lỗi: chỉ dùng luật</small></div>
     </div>
     <div class="arr">→</div>
-    <div class="node">Cảnh báo<small>Operator xác nhận hoặc bỏ qua</small></div>
+    <div class="node"><code style="font-size:14px">fraud_flags</code><small>mỗi luật trúng 1 cờ</small></div>
+    <div class="arr">→</div>
+    <div class="node" style="flex:.85">Operator<small>xác nhận hoặc bỏ qua</small></div>
   </div>
-  <div class="grid g46" style="flex:1">
-    <div style="display:grid;gap:10px;align-content:start">
-      <div class="box ai"><h3>Dữ liệu giả lập có nhãn</h3><p>1.000 tài khoản, 60 ngày, <b>47.746</b> giao dịch; 7 loại bất thường. Tập kiểm tra chia theo thời gian: 11.139 giao dịch, 240 bất thường.</p></div>
-      <div class="grid g2" style="gap:10px">
-        <div class="stat ai"><div class="big">20 <small>ms</small></div><p>p95 dịch vụ chấm điểm</p></div>
-        <div class="stat ai"><div class="big">98 <small>MB</small></div><p>RAM của dịch vụ</p></div>
-      </div>
+  <div class="grid ai-tables" style="grid-template-columns:1.12fr 1fr;gap:16px;margin-top:6px">
+    <div>
+      <h3>12 đặc trưng, 5 nhóm</h3>
+      <table class="tsm">
+        <tr><th>Nhóm</th><th>Đặc trưng</th><th>Để nhận ra</th></tr>
+        <tr><td><b>Số tiền</b></td><td><code>log_amount</code>, <code>amount_to_avg30</code></td><td>số tiền tăng đột biến so với 30 ngày trước</td></tr>
+        <tr><td><b>Tần suất</b></td><td><code>tx_count_5m</code>, <code>_1h</code>, <code>_24h</code></td><td>chuyển dồn dập, tính cả lệnh <code>failed</code></td></tr>
+        <tr><td><b>Quan hệ</b></td><td><code>is_new_payee</code>, <code>recipient_fan_in_24h</code>, <code>sender_fan_in_24h</code></td><td>người nhận mới; tài khoản trung gian nhận từ nhiều người</td></tr>
+        <tr><td><b>Thời điểm</b></td><td><code>hour_sin</code>, <code>hour_cos</code></td><td>giờ lạ; sin, cos để 23 giờ và 0 giờ gần nhau</td></tr>
+        <tr><td><b>Tài khoản</b></td><td><code>drain_ratio</code>, <code>account_age_days</code></td><td>rút gần hết số dư; tài khoản mới mở</td></tr>
+      </table>
+      <p class="small" style="font-size:13.5px;margin-top:6px">Khung thời gian là [t − khung, t): không tính chính giao dịch đang chấm và mọi thứ sau nó.</p>
     </div>
     <div>
-      <img class="shot" src="img/operator-canh-bao.jpg" alt="Operator xử lý cảnh báo">
-      <p class="cap">Demo: 7 nạn nhân chuyển vào tài khoản trung gian, chỉ model gắn cờ, Operator khóa tài khoản đó</p>
+      <h3>Luật và model cùng đọc 12 đặc trưng</h3>
+      <table class="tsm">
+        <tr><th>Cờ</th><th>Điều kiện</th><th class="r">Điểm</th></tr>
+        <tr><td><b>Số tiền lớn</b></td><td>≥ 10 lần trung bình 30 ngày, có ≥ 3 giao dịch trước đó</td><td class="r">60</td></tr>
+        <tr><td><b>Dồn dập</b></td><td>≥ 5 lệnh trong 5 phút trước</td><td class="r">50</td></tr>
+        <tr><td><b>Người nhận mới</b></td><td>chưa từng chuyển, số tiền ≥ 20 triệu</td><td class="r">70</td></tr>
+        <tr><td><b>Rút gần hết</b></td><td>≥ 90% số dư, số tiền ≥ 1 triệu</td><td class="r">80</td></tr>
+        <tr style="background:var(--violet-soft)"><td><b>Model</b></td><td>điểm Isolation Forest 0 đến 1 ≥ ngưỡng 0,5614</td><td class="r">điểm × 100</td></tr>
+      </table>
+      <p class="small" style="font-size:13.5px;margin-top:6px">Ngưỡng của luật nằm trong cấu hình. Model chỉ nhận 12 con số, không có thông tin định danh.</p>
     </div>
   </div>
-  <div class="notes">AI chỉ gắn cờ, không chặn giao dịch, người quyết định là Operator. Đây là giám sát sau giao dịch. Model chỉ thấy các con số đặc trưng, không thấy thông tin định danh. Dịch vụ Python chạy trong mạng nội bộ.</div>
+  <div class="notes">Worker tính 12 đặc trưng bằng một câu SQL, chỉ dùng dữ liệu xảy ra trước giao dịch. Cùng bộ đặc trưng đó đi vào hai nơi: 4 luật cố định chạy ngay trong worker, và dịch vụ chấm điểm Python chạy Isolation Forest. Luật bắt tốt các mẫu đã biết rõ ngưỡng; model bắt các mẫu không vượt ngưỡng luật nào nhưng lạ so với hành vi chung. AI chỉ gắn cờ, không chặn giao dịch, người quyết định là Operator. Dịch vụ chấm điểm chạy trong mạng nội bộ; lỗi hay chậm thì worker vẫn gắn cờ bằng luật.</div>
+</section>
+
+<!-- 11b -->
+<section class="slide">
+  <div class="kicker ai">7.2 · Model được xây thế nào</div>
+  <div class="txf" style="grid-template-columns:1fr 22px 1fr 22px 1fr 22px 1.15fr 22px 1fr;grid-template-rows:auto">
+    <div class="tn ai" style="grid-column:1"><b><span class="badge">1</span>Sinh dữ liệu</b><code>generate.py</code>: 1.000 tài khoản, 60 ngày, 47.746 giao dịch; 7 loại bất thường có nhãn, 3 loại không luật nào bắt</div>
+    <div class="arr" style="grid-column:2;color:var(--violet)">→</div>
+    <div class="tn ai" style="grid-column:3"><b><span class="badge">2</span>Tính đặc trưng</b><code>features.py</code>: cùng định nghĩa với câu SQL. Test e2e so hai bên, sai số dưới 1e-6</div>
+    <div class="arr" style="grid-column:4;color:var(--violet)">→</div>
+    <div class="tn ai" style="grid-column:5"><b><span class="badge">3</span>Huấn luyện</b><code>train.py</code>: 36.607 giao dịch của 45 ngày đầu, <b style="display:inline">không dùng nhãn</b>. 200 cây, mỗi cây 256 mẫu</div>
+    <div class="arr" style="grid-column:6;color:var(--violet)">→</div>
+    <div class="tn ai" style="grid-column:7"><b><span class="badge">4</span>Chọn ngưỡng</b>Trên 5 ngày cuối của phần huấn luyện: model gắn cờ thêm ≤ 5 trên 1.000 giao dịch bình thường mà luật không bắt → <b style="display:inline">0,5614</b></div>
+    <div class="arr" style="grid-column:8;color:var(--violet)">→</div>
+    <div class="tn ai" style="grid-column:9"><b><span class="badge">5</span>Đánh giá</b><code>evaluate.py</code>: 15 ngày cuối, 11.139 giao dịch, 240 bất thường (slide 14)</div>
+  </div>
+
+  <div>
+    <div class="split">
+      <div style="flex:40;background:var(--violet)">Huấn luyện · 45 ngày đầu</div>
+      <div style="flex:5;background:#9b84d8;border-left:2px dashed #fff">chọn ngưỡng</div>
+      <div style="flex:15;background:var(--c1)">Đánh giá · 15 ngày cuối</div>
+    </div>
+    <p class="small" style="font-size:13.5px;margin-top:5px">Chia theo thời gian, không xáo trộn: model không được thấy dữ liệu của tương lai. Ngày 41 đến 45 vừa dùng để huấn luyện, vừa dùng để chọn ngưỡng.</p>
+  </div>
+
+  <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:14px;flex:1">
+    <div class="box case ai" style="display:grid;grid-template-columns:1fr 330px;gap:16px;align-items:center">
+      <div><h3>Isolation Forest hoạt động thế nào</h3><p style="font-size:15px">Mỗi cây cắt dữ liệu ngẫu nhiên: chọn một đặc trưng, cắt tại một giá trị ngẫu nhiên, lặp lại đến khi mỗi điểm nằm riêng.</p><p style="font-size:15px;margin-top:8px">Giao dịch lạ nằm xa đám đông nên bị tách riêng sau ít lần cắt. Giao dịch bình thường nằm giữa nhiều điểm giống nó, cần nhiều lần cắt hơn.</p><p style="font-size:15px;margin-top:8px">Số lần cắt trung bình qua 200 cây đổi thành điểm 0 đến 1: càng ít lần cắt, điểm càng cao.</p></div>
+      <svg viewBox="0 0 330 200" style="width:100%;background:#fff;border-radius:8px">
+        <g fill="#4a5a57" opacity=".5">
+          <circle cx="82" cy="132" r="4.5"/><circle cx="96" cy="118" r="4.5"/><circle cx="76" cy="112" r="4.5"/><circle cx="108" cy="138" r="4.5"/><circle cx="90" cy="148" r="4.5"/><circle cx="118" cy="122" r="4.5"/><circle cx="66" cy="128" r="4.5"/><circle cx="104" cy="104" r="4.5"/><circle cx="86" cy="98" r="4.5"/><circle cx="124" cy="146" r="4.5"/><circle cx="70" cy="150" r="4.5"/><circle cx="114" cy="110" r="4.5"/><circle cx="132" cy="130" r="4.5"/><circle cx="98" cy="160" r="4.5"/><circle cx="60" cy="140" r="4.5"/><circle cx="128" cy="100" r="4.5"/>
+        </g>
+        <circle cx="98" cy="132" r="6" fill="#0f6b5e"/>
+        <circle cx="282" cy="46" r="7" fill="#a5372f"/>
+        <line x1="220" y1="6" x2="220" y2="194" stroke="#5b3f9e" stroke-width="2" stroke-dasharray="6 4"/>
+        <line x1="220" y1="88" x2="326" y2="88" stroke="#5b3f9e" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="226" y="22" font-size="13" fill="#5b3f9e" font-weight="700">cắt 1</text>
+        <text x="284" y="106" font-size="13" fill="#5b3f9e" font-weight="700">cắt 2</text>
+        <text x="16" y="26" font-size="13" fill="#a5372f" font-weight="700">Giao dịch lạ (đỏ):</text>
+        <text x="16" y="43" font-size="13" fill="#a5372f">tách riêng sau 2 lần cắt</text>
+        <text x="16" y="186" font-size="13" fill="#0f6b5e" font-weight="700">Bình thường (xanh): nhiều lần cắt</text>
+      </svg>
+    </div>
+    <div class="grid" style="gap:12px">
+    <div class="box case"><h3>Vì sao chọn nó (ADR 008)</h3><p>Không có nhãn gian lận thật nên không dùng học có giám sát. Không dùng LLM: kết quả không xác định, chậm, tốn tiền mỗi giao dịch, khó kiểm toán, phải gửi dữ liệu ra ngoài.</p></div>
+    <div class="box case"><h3>Đóng gói và vận hành</h3><p>Model huấn luyện ngay lúc build image, khoảng 9 giây; seed cố định nên build lại ra đúng model <code>if-2026.12.1</code>. Dịch vụ chỉ nghe trong mạng nội bộ.</p>
+      <div class="ev" style="display:flex;gap:18px"><span><b style="font-size:18px;color:var(--violet)">20 ms</b> p95 chấm điểm</span><span><b style="font-size:18px;color:var(--violet)">98 MB</b> RAM</span></div></div>
+    </div>
+  </div>
+  <div class="notes">Không có dữ liệu gian lận thật nên nhóm tự sinh dữ liệu giả lập có nhãn, gồm 7 loại bất thường, trong đó 3 loại cố ý không vượt ngưỡng luật nào để xem model có bắt thêm được không. Model học không giám sát: lúc huấn luyện không dùng nhãn, nhãn chỉ dùng để chọn ngưỡng và đánh giá. Ngưỡng chọn theo số cảnh báo sai Operator phải xem thêm, không theo độ chính xác. Đặc trưng tính bằng Python lúc huấn luyện và bằng SQL lúc chạy thật, test e2e bảo đảm hai bên ra cùng số.</div>
 </section>
 
 <!-- 12 -->
 <section class="slide">
-  <div class="kicker ai">7.2 · Model bắt được gì mà luật bỏ sót</div>
-  <div class="grid g73" style="flex:1">
+  <div class="kicker ai">7.3 · Model bắt được gì mà luật bỏ sót</div>
+  <div class="grid g73">
     <div class="box" style="padding:12px 16px 6px">
       <h3>Recall ở ba loại model giúp bắt thêm</h3>
       <div class="ck" style="margin-bottom:2px"><span><i style="background:var(--c1)"></i>A · chỉ luật</span><span><i style="background:var(--c2)"></i>C · luật hoặc model</span></div>
       <svg class="chart" id="ch-recall" viewBox="0 0 640 372"></svg>
     </div>
-    <div style="display:grid;gap:10px;align-content:start">
-      <table>
+    <div style="display:grid;gap:8px;align-content:start">
+      <table class="tsm">
         <tr><th></th><th class="r">Recall</th><th class="r">Precision</th><th class="r">Báo sai /1.000</th></tr>
         <tr><td><b>A</b> luật</td><td class="r">0,454</td><td class="r">0,233</td><td class="r">32,8</td></tr>
         <tr><td><b>B</b> model</td><td class="r">0,475</td><td class="r">0,220</td><td class="r">37,1</td></tr>
         <tr style="background:var(--violet-soft)"><td><b>C</b> kết hợp</td><td class="r"><b>0,558</b></td><td class="r">0,243</td><td class="r">38,4</td></tr>
       </table>
-      <div class="box ai"><p><b>Tài khoản trung gian:</b> luật bắt 0/4, kết hợp bắt <b>4/4</b> tài khoản. Đổi lại thêm 5,6 cảnh báo sai mỗi 1.000 giao dịch.</p></div>
-      <p class="small">Chạy lại với 2 seed khác, C vẫn tăng recall 10 đến 24 điểm. Số liệu trên dữ liệu giả lập, không suy ra cho dữ liệu thật.</p>
+      <div class="box ai"><p><b>Tài khoản trung gian:</b> luật bắt 0/4, kết hợp bắt <b>4/4</b> tài khoản. Đổi lại thêm 5,6 cảnh báo sai mỗi 1.000 giao dịch. Demo ở slide 15.</p></div>
+      <div class="box"><p><b>Model không thêm gì</b> ở 3 loại rút gần hết số dư, tăng đột biến, người nhận mới số lớn: luật đã bắt đủ 100%.</p></div>
+      <div class="box"><p><b>Giới hạn:</b> giao dịch giờ lạ, cả luật lẫn model đều không bắt được.</p></div>
     </div>
   </div>
-  <div class="notes">Biểu đồ chỉ giữ ba loại model giúp bắt thêm. Ba loại rút gần hết số dư, tăng đột biến, người nhận mới số lớn thì luật đã bắt đủ 100%, model không thêm gì. Giao dịch giờ lạ cả hai đều không bắt được, đây là giới hạn.</div>
+  <p class="small" style="font-size:13.5px">Chạy lại với 2 seed khác, C vẫn tăng recall 10 đến 24 điểm. Số liệu trên dữ liệu giả lập, không suy ra cho dữ liệu thật.</p>
+  <div class="notes">Biểu đồ chỉ giữ ba loại model giúp bắt thêm. Ba loại rút gần hết số dư, tăng đột biến, người nhận mới số lớn thì luật đã bắt đủ 100%, model không thêm gì. Giao dịch giờ lạ cả hai đều không bắt được, đây là giới hạn. Ca tài khoản trung gian là ca rõ nhất, slide sau chạy demo đúng ca này.</div>
+</section>
+
+<!-- 12b -->
+<section class="slide">
+  <div class="kicker ai">7.4 · Demo: tài khoản trung gian chỉ model bắt được</div>
+  <img class="shot" src="img/operator-canh-bao.jpg" alt="Operator xử lý cảnh báo" style="width:auto;max-width:100%;flex:1;min-height:0;object-fit:contain;align-self:center">
+  <p class="cap" style="margin-top:-8px">Trái: màn hình Operator, cảnh báo ML_ANOMALY 72 trên giao dịch trung gian chuyển đi. Phải: log kịch bản, 8 nạn nhân chuyển vào, chỉ một giao dịch 25 tr dính luật người nhận mới, tài khoản đối chứng cùng số dư không bị gắn cờ.</p>
+  <div class="notes">Kịch bản: 8 nạn nhân chuyển vào một tài khoản mới mở, 1 người 25 triệu, 7 người từ 1,5 đến 3 triệu. Các khoản nhỏ không chạm luật nào. Khi trung gian chuyển 14,28 triệu đi, không luật nào bắt vì không đủ 90% số dư, nhưng model gắn cờ ML_ANOMALY 72. Tài khoản đối chứng có cùng số dư, cùng số tiền chuyển thì không bị gắn cờ; khác biệt duy nhất là 8 người chuyển vào trong 24 giờ. Operator xác nhận gian lận và khóa tài khoản trung gian.</div>
 </section>
 
 <!-- 13 -->
